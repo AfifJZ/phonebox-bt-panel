@@ -1,0 +1,60 @@
+<style>
+body{box-sizing:border-box;height:100%;padding:4px 6px;display:flex;flex-direction:column;justify-content:space-between}
+.st{display:flex;align-items:center;gap:9px;font-size:13px;color:#9fb0b6;white-space:nowrap;overflow:hidden}
+.dot{width:8px;height:8px;border-radius:50%;background:#ef4444;flex:none}
+.dot.on{background:#22c55e}
+.host{color:#e6eef0;font-weight:500;letter-spacing:.3px}
+.sep{opacity:.5}
+.bat{position:relative;width:40px;height:19px;border:2px solid #cfd8dc;border-radius:5px;box-sizing:border-box;padding:2px;flex:none}
+.bat:after{content:"";position:absolute;right:-5px;top:4px;width:3px;height:7px;border-radius:0 2px 2px 0;background:#cfd8dc}
+.fill{display:block;height:100%;width:0;border-radius:2px;background:#22c55e}
+.pct{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:700 10.5px Roboto,sans-serif;color:#fff;text-shadow:0 1px 2px #000}
+.q b{color:#e6eef0;font-weight:600}
+.time{display:flex;align-items:flex-start;gap:8px;font-weight:600;line-height:.92;color:#f1f5f7;font-size:min(50vh,25vw);letter-spacing:-1px}
+.sec{font-size:max(16px,11vh);font-weight:500;color:#9fb0b6;margin-top:.35em;letter-spacing:0}
+.date{font-size:max(15px,9vh);font-weight:500;color:#e6eef0}
+</style>
+<div class="st">
+  <span class="dot" id="dot"></span><span class="host" id="host">PC</span>
+  <span class="sep">·</span>
+  <span class="bat" title="Phone battery"><span class="fill" id="fill"></span><span class="pct" id="pct">--</span></span>
+  <span id="chg"></span>
+  <span class="q" id="q"></span>
+</div>
+<div class="time"><span id="hm">--:--</span><span class="sec" id="s">--</span></div>
+<div class="date" id="date"></div>
+<script>
+var lastState = 0, pad = function (n) { return (n < 10 ? '0' : '') + n; };
+var days = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+var months = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+function tick() {
+  var d = new Date();
+  document.getElementById('hm').textContent = pad(d.getHours()) + ':' + pad(d.getMinutes());
+  document.getElementById('s').textContent = pad(d.getSeconds());
+  document.getElementById('date').textContent = days[d.getDay()] + ' ' + d.getDate() + ' ' + months[d.getMonth()];
+  document.getElementById('dot').className = 'dot' + (Date.now() - lastState < 6000 ? ' on' : '');
+}
+setInterval(tick, 1000); tick();
+phonebox.on('state', function (s) {
+  lastState = Date.now();
+  if (s && s.host) document.getElementById('host').textContent = s.host;
+});
+phonebox.on('push', function (items) {
+  var it = items && items.phone_battery, b = it && it.data;
+  if (!b) return;
+  var lv = Math.max(0, Math.min(100, b.level | 0)), f = document.getElementById('fill');
+  f.style.width = lv + '%';
+  f.style.background = b.plugged ? '#22c55e' : lv <= 20 ? '#ef4444' : lv <= 40 ? '#f59e0b' : '#84cc16';
+  document.getElementById('pct').textContent = lv;
+  document.getElementById('chg').textContent = b.plugged ? '⚡' : '';
+});
+phonebox.on('quotas', function (q) {
+  var out = [];
+  ((q && q.providers) || []).forEach(function (p) {
+    if (!p.limits || !p.limits.length) return;
+    var max = Math.max.apply(null, p.limits.map(function (l) { return l.percent || 0; }));
+    out.push('<span class="sep">·</span> ' + p.name + ' <b>' + Math.round(max) + '%</b>');
+  });
+  document.getElementById('q').innerHTML = out.join(' ');
+});
+</script>

@@ -1,0 +1,6 @@
+# re-downloadable Android build tools (build-tools 34 / android-14, platform 29 / android-10)
+dev/android-sdk/
+# build outputs
+**/out/
+# logs
+*.log

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gestures_description">Edge swipes for the panel: swipe in from the left or right edge to go back, swipe down from the top edge for the quick panel. Reads nothing on screen.</string>
+</resources>

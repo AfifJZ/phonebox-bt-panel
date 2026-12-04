@@ -1,0 +1,292 @@
+# Redmi 9C (M2006C3MG, angelica_global) — panel changes
+
+Applied 2026-12-04 over ADB. No flashing; bootloader still locked.
+
+## Device facts
+- MIUI V12.0.23.0.QCRMIXM, Android 10, security patch 2023-02-01
+- MT6765G (Helio G35), 64-bit kernel, 32-bit userspace only (armeabi-v7a, zygote32)
+- Treble on, VNDK 29, dynamic partitions, A-only
+- Bootloader locked (verifiedbootstate green), OEM unlock allowed
+- 2.8 GB RAM, 52 GB data, 720x1600 @ 320 dpi
+- WebView 87.0.4280.101 (old; update via Play Store)
+
+## Removed for user 0 (`pm uninstall -k --user 0`)
+Bloat: com.amazon.mShop.android.shopping, com.amazon.appmanager, com.agoda.mobile.consumer,
+cn.wps.xiaomi.abroad.lite, com.iqiyi.i18n, com.netflix.mediaclient, com.facebook.katana,
+com.facebook.appmanager, com.facebook.services, com.facebook.system, com.linkedin.android, com.hk.ugc,
+com.miui.msa.global, com.miui.analytics, com.google.android.youtube, com.google.android.gm,
+com.google.android.apps.maps, com.google.android.calendar, com.google.ar.lens,
+com.google.android.apps.googleassistant, com.google.android.projection.gearhead,
+com.google.android.apps.subscriptions.red, com.google.android.apps.walletnfcrel, com.miui.player,
+com.miui.videoplayer, com.miui.fm, com.miui.fmservice, com.miui.notes, com.xiaomi.midrop
+
+Phone/SMS: com.google.android.dialer, com.google.android.apps.messaging, com.android.stk, com.miui.yellowpage
+
+Disabled (uninstall refused, -1000): com.miui.android.fashiongallery
+
+## Settings
+- Lock screen disabled: `locksettings set-disabled true` (undo: `locksettings set-disabled false`)
+- Screen stays on while powered: `settings put global stay_on_while_plugged_in 7` (undo: set to 0)
+
+## PhoneBox
+- Installed PhoneBox 0.10.11 (`net.oxog.phonebox.deskpanel`) over ADB; APK SHA-256 matched the release's SHA256SUMS
+- Battery doze exempt: `dumpsys deviceidle whitelist +net.oxog.phonebox.deskpanel` (undo: `-net.oxog...`)
+- Background run allowed: `cmd appops set net.oxog.phonebox.deskpanel RUN_IN_BACKGROUND allow`
+
+## SIM removed (2026-12-04)
+Tested after SIM removal + reboot: "Install via USB" (`adb install -r` → Success) and
+"USB debugging (Security settings)" (`settings put global ...` accepted) both still work.
+The `deviceidle` whitelist entry did not survive the reboot; re-added. Use MIUI's own
+Battery saver → PhoneBox → No restrictions, plus Autostart on, for a setting that persists.
+
+## PC agent (2026-12-04)
+- PhoneBox agent 0.10.11 installed with the repo's setup.ps1 (`-Yes -NoPhone`); zip SHA-256 matched
+- Installed to %LOCALAPPDATA%\PhoneBox\app, settings in %APPDATA%\PhoneBox, Start Menu + Startup shortcut
+- Connected over USB (`adb reverse` tcp:8765), panel opened, live stream running
+- Agent warning: WebView 87 is too old; widget scaling needs Chromium 105+ (update Android System WebView)
+
+## Panel setup pass (2026-12-04)
+- Record folder moved here from E:\redmi9c-panel (the E: copy could not be deleted by the tool; it is stale)
+- MIUI Autostart for PhoneBox: was already on
+- MIUI Battery saver for PhoneBox: No restrictions (persists across reboots)
+- Android System WebView updated 87.0.4280.101 -> 158.0.8127.92 via Play Store; agent WebView warning gone
+- PhoneBox home screen: agent setting `display.homeScreen = true` (PUT /api/settings), HomeAlias enabled,
+  default home set: `cmd package set-home-activity net.oxog.phonebox.deskpanel/.HomeAlias`
+  (undo: `cmd package set-home-activity com.miui.home/.launcher.Launcher`)
+- Cellular radio off: Aeroplane mode on (Settings > Connection & sharing), Wi-Fi re-enabled (`svc wifi enable`).
+  Bluetooth stays off until a Bluetooth link exists.
+- More telephony removed (`pm uninstall -k --user 0`): com.android.cellbroadcastreceiver,
+  com.android.simappdialog, com.xiaomi.simactivate.service, com.verizon.remoteSimlock,
+  com.android.calllogbackup, com.android.ons, com.android.carrierdefaultapp, com.mediatek.op01.phone.plugin,
+  com.mediatek.op01.telecom, com.mediatek.op09clib.telecom, com.google.android.contacts, com.android.emergency
+- Kept on purpose (removal risks crash loops): com.android.phone, com.android.server.telecom,
+  com.android.providers.telephony, com.android.mms.service, com.google.android.ims, com.mediatek.ims
+
+## Bluetooth PAN test (2026-12-05, in progress)
+- Phone: Bluetooth on (inside Aeroplane mode), Bluetooth tethering on (Settings > Tethering & portable hotspot).
+  USB tethering was switched on by a mis-tap and switched off again.
+- PC was already paired; Windows joined the phone's PAN on its own: PC 192.168.44.38, phone 192.168.44.1,
+  3 Mbps, ping 9-55 ms. PC internet stays on Wi-Fi (metric 30 < Bluetooth 65).
+- Agent: `lan.enabled = true` (port 8766, listens on 0.0.0.0), agent restarted.
+- Bluetooth network set to Private (elevated `Set-NetConnectionProfile`); firewall rule
+  "PhoneBox agent (Private, TCP 8766)" for C:\Users\afifj\AppData\Local\PhoneBox\app\PhoneBoxAgent.exe.
+- Found: setup.ps1 had run inside the Claude desktop app's packaged (MSIX) storage, so the agent and config were
+  really in %LOCALAPPDATA%\Packages\Claude_pzs8sxrjxfjjc\LocalCache\ and the Startup/Start Menu shortcuts pointed
+  at a missing file. Fixed with fix-agent.ps1 (run once through Task Scheduler, outside the app): agent + config
+  (same TLS cert and keys) copied to the real %LOCALAPPDATA%\PhoneBox\app and %APPDATA%\PhoneBox; packaged copy
+  deleted; the two Public "phoneboxagent.exe" allow rules Windows had made for it removed (cleanup-rules.ps1).
+- Agent settings now: `lan.enabled = true`, `ignoredDeviceSerials = ["MNSOCEXG7P5XHEQC"]` (agent ignores USB),
+  `display.homeScreen = true`. To use the cable again: remove the serial in Settings (USB ignore list).
+- Phone Wi-Fi off (`svc wifi disable`). Bluetooth-only result: panel live over 192.168.44.1 -> 192.168.44.38:8766.
+- Disconnected screen works: the panel shows "PC not connected / Computer not connected" when the link drops.
+- Not reliable yet:
+  - Phone: Bluetooth tethering turns off after every phone reboot (Android 10 does not keep it).
+  - PC: Windows does not rejoin the phone's network on its own. pan-connect.ps1 (NAP service off/on through
+    BluetoothSetServiceState) rejoined once after the phone reboot, but failed 3 times after a manual
+    "Disconnect from device network".
+- pan-watchdog.ps1 runs hidden at sign-in (Startup shortcut "PhoneBox PAN watchdog.lnk") and calls the same
+  rejoin every 30 s while the PAN adapter is down. Log: pan-watchdog.log. Remove: delete the shortcut and end the
+  powershell process running pan-watchdog.ps1.
+- Manual rejoin: Control Panel > Devices and Printers > right-click Redmi 9C > Connect using > Access point.
+
+## RFCOMM bridge work (2026-12-05, in progress)
+- Work folder: C:\Users\afifj\Downloads\redmi9c-panel\dev\ (phonebox source clone at tag v0.10.11,
+  downloads\, android-sdk\). E:\ is a USB pendrive: everything first put on E:\dev and E:\redmi9c-panel was moved
+  here or deleted; the two empty folders E:\dev and E:\redmi9c-panel are left for the user to delete.
+- Design: separate phone app "BT Bridge" listens on 127.0.0.1:8766 and carries every TCP connection over one
+  RFCOMM link (multiplexed) to PhoneBoxBtBridge.exe on the PC, which forwards to the agent at 127.0.0.1:8766.
+  PhoneBox itself is unchanged; it gets the manual host 127.0.0.1 (its TLS pin and token stay end to end).
+- Android SDK License Agreement accepted by the user for build-tools 34.0.0 and platform android-29.
+
+## RFCOMM bridge: working (2026-12-05)
+- Source: dev\btbridge\ (PROTOCOL.md; phone\ = Android app panel.btbridge, built by phone\build.ps1 with javac/d8/
+  aapt2/zipalign/apksigner, key phone\btbridge.keystore; pc\ = PhoneBoxBtBridge.cs, built with the .NET Framework
+  csc: `csc /target:winexe /platform:x64 /out:out\PhoneBoxBtBridge.exe PhoneBoxBtBridge.cs`).
+- Build notes: JDK 25 javac + build-tools 34 d8 needs lambdas instead of anonymous classes and static nested
+  classes instead of inner classes (d8 8.2 crashes on javac 21+ MethodParameters / anonymous-class output).
+- Phone: BT Bridge 1.0 installed (MIUI "Install via USB" dialog confirmed), PC address F4:4E:B4:B4:24:58,
+  MIUI Autostart on, Battery saver No restrictions, deviceidle whitelist. Starts at boot, listens on
+  127.0.0.1:8766, one RFCOMM link to the PC, reconnects with back-off (2 s up to 15 s).
+- PhoneBox: Connection settings (page overview > "Wi-Fi" button) manual host `127.0.0.1`.
+- PC: PhoneBoxBtBridge.exe `--phone 74:15:75:00:29:35 --agent-port 8766`, RFCOMM channel 4 + SDP record,
+  only that paired phone accepted (authentication required). Startup shortcut "PhoneBox BT Bridge.lnk".
+  Log: dev\btbridge\pc\out\PhoneBoxBtBridge.log.
+- Tests, with phone Wi-Fi off, Bluetooth tethering off, agent ignoring USB:
+  - live panel over RFCOMM only (agent connected; 6 streams from the bridge to 127.0.0.1:8766)
+  - phone reboot: back by itself, panel live about 75 s after the reboot started (boot 33 s)
+  - PC bridge killed 20 s and restarted: phone relinked after 10 s, panel live after about 14 s
+  - while the link is down the panel shows "PC not connected"
+- PAN pieces removed: watchdog stopped and its Startup shortcut deleted; phone Bluetooth tethering off.
+  pan-connect.ps1 / pan-watchdog.ps1 here are no longer used. The Bluetooth network stays Private and the
+  "PhoneBox agent (Private, TCP 8766)" firewall rule stays (harmless; the bridge uses loopback).
+- Undo: uninstall panel.btbridge on the phone, clear the manual host in PhoneBox, delete the Startup shortcut
+  and stop PhoneBoxBtBridge.exe; un-ignore the USB serial in PhoneBox settings to use the cable again.
+
+## Device owner lockdown (2026-12-05)
+- Accounts removed by the user (Google removed, Mi signed out): `dumpsys account` = 0.
+- `adb shell dpm set-device-owner panel.btbridge/.AdminReceiver` -> Success. BT Bridge 1.3 (testOnly) is device owner.
+- BT Bridge applies: lock task allowlist (PhoneBox, BT Bridge, com.android.settings, com.miui.securitycenter,
+  com.xiaomi.misettings, com.google.android.permissioncontroller), lock task features = power menu only,
+  persistent Home = PhoneBox HomeAlias, keyguard off, status bar off, DISALLOW_SAFE_BOOT, DISALLOW_ADD_USER,
+  stay on while plugged in. An enforcer re-locks the panel within 5 s (fresh task + lock option), backing off to 60 s.
+- PhoneBox `display.pin = true` (agent setting) as a second lock.
+- Settings access: panel page 8 "Phone" with the Apps widget (confirm tap). Only Settings (and the MIUI pages
+  it opens) start; every other app is blocked by lock task. Back returns to the panel.
+- Tests: Home, Recents, Settings/launcher intents, status-bar pull-down all stay on PhoneBox; Settings from the
+  Phone page opens inside the lock; Chrome blocked. Reboot: locked 10 s after boot, panel linked at about 77 s.
+- Bluetooth bond was lost once (after the Mi sign-out + reboot): re-paired from the phone's Bluetooth list
+  (PC visible via Windows Settings > Bluetooth). pc\pair-phone.ps1 (PC-initiated pairing) failed on this PC.
+  The next reboot kept the bond.
+- Escape hatches (from a PC over USB):
+  - unlock: `adb shell am start --activity-clear-task -n panel.btbridge/.MainActivity --es lockdown off`
+    (also set PhoneBox pin off in the agent, or `adb shell am task lock stop`); relock: same with `--es lockdown on`
+  - drop device owner: add `--ez remove_owner true`, or `adb shell dpm remove-active-admin panel.btbridge/.AdminReceiver`
+- App updates over adb now work while locked (the MIUI "Install via USB" prompt is allowlisted).
+- Found: Play/MIUI auto-installed com.block.juggle, com.oakever.tiletrip, com.google.android.apps.tachyon,
+  com.google.android.apps.photos, com.google.android.apps.magazines on 2026-12-04 23:35-23:41 (Google signed in).
+
+## Navigation, landscape, round 3 trim (2026-12-05)
+- Navigation: MIUI 12.0 refuses full-screen gestures while a third-party app is Home. Instead the navigation bar
+  is hidden in every app: `settings put global policy_control "immersive.navigation=*:immersive.preconfirms=*"`
+  (swipe up from the bottom edge shows it for a moment). BT Bridge 1.5 re-applies this at every start; it holds
+  WRITE_SECURE_SETTINGS (`pm grant panel.btbridge android.permission.WRITE_SECURE_SETTINGS`).
+  Undo: set policy_control back to `immersive.preconfirms=*`.
+- Landscape: `settings put system accelerometer_rotation 0`, `user_rotation 1`, `wm set-fix-to-user-rotation enabled`.
+  MIUI Settings is portrait-only, so it shows as an upright column with black side bars.
+- Removed apps: Play Store, File Manager, Clock, Downloads UI, Chrome, Google app, Calculator, Camera, Gallery,
+  Recorder, Screen recorder, Scanner, Weather, Themes, Wallet, Services & feedback; plus the 5 auto-installed apps
+  (Block Blast!, Tile Trip, Meet, Photos, News). Script/log: dev\remove-round3.sh, dev\remove-round3.log.
+- Removed features: Mi Cloud (cloudservice, cloudbackup, micloudsync, micloud.sdk), Cast & Mi Share (milink,
+  mi_connect_service, miplay_client, upnp), Printing (printspooler, bips, print recommendation), quick apps & store
+  ads (hybrid x2, mipicks, glgm, discover, payment, mipay wallet, partnerbookmarks), bug report, cleaner, MTK logger.
+- Location off (`settings put secure location_mode 0`).
+- BT Bridge 1.4/1.5 restrictions: no_config_mobile_networks, no_outgoing_calls, no_sms, no_data_roaming,
+  no_config_cell_broadcasts, no_modify_accounts (+ Google and Mi account types disabled), no_config_location,
+  no_share_location, no_config_tethering, no_config_vpn, no_set_wallpaper, no_install_unknown_sources(_globally),
+  plus no_safe_boot, no_add_user. adb installs still work, also while locked.
+
+## Incident: Find Device (2026-12-05)
+- `com.xiaomi.finddevice` was removed with the features above. MIUI's system_server needs it
+  ("System error: connot find system app : com.xiaomi.finddevice") and crashed every ~10 s after the next reboot;
+  Android's rescue then dropped the phone into MIUI Recovery (Reboot / Wipe data / MIAssistant).
+- Fixed without data loss: Reboot to System, then dev\restore-finddevice.sh run on the phone (nohup loop) restored it
+  with `cmd package install-existing com.xiaomi.finddevice` as soon as the package service answered.
+- The rescue reset the policy_control setting; everything else held. Next clean reboot: 0 crashes, locked 7 s
+  after boot, panel linked at 71 s.
+- NEVER remove com.xiaomi.finddevice on this phone.
+
+## Panel settings (2026-12-05)
+- MIUI Settings can't be widened or trimmed (portrait-only system app; layout changes need root). Rebuilding it
+  from decompiled code (REA) wouldn't run as a system app, and deleting com.android.settings risks a boot loop like
+  Find Device did, so it stays installed but locked away.
+- BT Bridge 1.6 is now "Panel settings": a landscape screen (own design) with Display (brightness, auto),
+  Sound (media, notifications), Bluetooth & link (status, Pair new device), Time (synced from the PC),
+  Battery, About & system (Restart, Advanced). Opened from panel page 8 "Phone" (tile "Panel settings").
+- Lock task allowlist trimmed to PhoneBox, Panel settings, permission dialogs. Full Settings, Security and MIUI
+  settings pages open only in a maintenance window: Advanced or Pair new device (10 min, ends on Done), or from a PC:
+  `adb shell am start -n panel.btbridge/.MainActivity --es maintenance on` (needed before an adb app update,
+  since the MIUI "Install via USB" prompt lives in Security). Their tiles on the Phone page don't open otherwise.
+- Time: PC bridge (PhoneBoxBtBridge.exe, rebuilt; old binary kept as out\PhoneBoxBtBridge.v1.exe.bak) sends the
+  PC clock on link up and every 6 h; the phone sets its clock (auto time off). Protocol: TIME frame (PROTOCOL.md).
+- Tests: brightness slider changes screen_brightness; Settings tile blocked; Advanced -> full Settings opens,
+  Back returns, Done closes the window and Settings is blocked again; reboot: 0 crashes, locked 7 s after boot,
+  panel linked at 57 s, "time from PC: in step", navigation bar still hidden.
+
+## Camera band + design canvas (2026-12-05)
+- Real screen measured: landscape rotation 90, camera cutout on the LEFT edge, inset 55 px (27.5 CSS px), camera at
+  rows 301-419. PhoneBox draws into the cutout and keeps its content 55 px from the left (max(14px, safe-area inset)),
+  14 px from the right; the chin is the right-hand bezel. Annotated: screen-annotated.png; all pages: design\current\.
+- Design canvas (Claude design): https://claude.ai/artifact/PARnn5QZ7xyzbNeyyTb3Pc — Home today vs proposed,
+  AI quotas and System proposed (graphite & teal; black band from the screen edge to the camera's edge).
+- Panel settings 1.7: "Black camera band" overlay (CameraBand.java) — a black window over the cutout strip on
+  whichever side the camera is (follows rotation), touches pass through; switch in Panel settings > Display.
+  Needs the overlay permission. `appops set panel.btbridge SYSTEM_ALERT_WINDOW allow` alone is reset by MIUI at boot;
+  it sticks once allowed in MIUI's own screen (Security > permissions > Panel settings > Display pop-up window),
+  opened with `am start -n com.miui.securitycenter/com.miui.permcenter.permissions.PermissionsEditorActivity
+  --es extra_pkgname panel.btbridge` inside a maintenance window. Reboot: band back on its own (x 0-54 = #000000).
+- Weather set to Kuala Lumpur (3.139, 101.687). Known issue: the panel shows "Weather unavailable" over the
+  Bluetooth link — the phone has no internet and PhoneBox's agent allows its feed proxy (/api/proxy) over USB only;
+  the old Tallinn weather was cached from USB days.
+
+## Gestures, quick panel, battery, idle clock (2026-12-05)
+- Gap beside the camera band: PhoneBox `display.controlsSide = "left"` (page dots stacked beside the band;
+  content starts inset + 26 CSS px; bottom row freed).
+- Panel settings 1.8 "Panel gestures" (accessibility service, enabled by BridgeService through secure settings):
+  swipe in from the left/right edge = Back; swipe down from the top edge = quick panel (brightness, media volume,
+  auto-brightness, Bluetooth, camera band, battery, link, Panel settings). MIUI 12.0 full-screen gestures need MIUI's
+  own launcher, and Android disables Quick Settings in lock task mode, hence this. Switch: Panel settings > Display.
+- Home: GPU tile replaced; phone battery as a Custom HTML tile (battery symbol, % inside; dev\phone-battery-tile.html)
+  fed by pushed value `phone_battery`, which the PC bridge copies from the agent's /api/charge every 20 s.
+- Night screen (00:30-07:30) brightness 0.02 -> 0.2. Its brown colour and thin weight are fixed in PhoneBox.
+- Panel settings 1.9 idle clock: the PC bridge sends the PC's keyboard/mouse idle time (GetLastInputInfo, once a
+  second, sent every 5 s; IDLE frame 8). After 5 min idle the phone shows a bold clock with date and battery symbol;
+  input on the PC or a tap brings the panel back. Switch: Panel settings > Display. Threshold from a PC:
+  `adb shell am start -n panel.btbridge/.MainActivity --ei idle_minutes 5`.
+- PC bridge cost measured: 20 MB private memory, 0 ms CPU over 10 s. Old binaries: out\PhoneBoxBtBridge.v*.exe.bak.
+- Home clock replaced by a Custom HTML clock (dev\clock-tile.html): bold time, date, and a status line
+  "● <PC name> · [battery symbol, % inside] ⚡ · Codex n% · Antigravity n%" (no wrong "Wi-Fi" transport label).
+  The separate battery tile is gone; GPU tile back in the bottom row. Weather is not on this tile yet (the panel's
+  weather fetch fails over Bluetooth). PhoneBox's own clock widget config saved in the scratchpad as a fallback:
+  {"id":"clock","type":"clock","x":0,"y":0,"w":6,"h":4,"options":{"status":true,"weather":true}}.
+- PhoneBox's scheduled night screen (00:30-07:30, thin brown clock) turned OFF (`night.enabled = false`):
+  it showed before the bold idle clock and its font can't be changed.
+- Panel settings 1.10/1.11: the bold clock also shows when the PC link has been down for the chosen wait
+  (PC asleep, off or away), with "PC not connected"; it goes when the link returns. Tested: PC bridge stopped ->
+  clock after ~67 s (1-minute wait then) -> bridge restarted -> clock gone.
+- Wait chooser: Panel settings > Time and the quick panel, "Show it after" 1/2/5/10/15/30 min (default 5).
+  From a PC: `adb shell am start -n panel.btbridge/.MainActivity --ei idle_minutes N`.
+
+## AI coding permission prompts on the phone (2026-12-05)
+- PhoneBox `claude.phoneApprovals = true` ("Ask on the phone") was already on.
+- The user pressed Install hook for Claude Code (Settings > AI agents > AI coding agent permission prompts,
+  http://127.0.0.1:8765/#s/ai/approvals). ~/.claude/settings.json now has PhoneBox hooks: PermissionRequest
+  (phone Allow/Deny, 105 s), Stop (reply card, 105 s), and short PostToolUse / UserPromptSubmit / Stop "continued"
+  hooks; backup ~/.claude/settings.json.phonebox.bak. No answer in time or no phone = Claude Code asks in the
+  terminal as usual. Remove: same page, Remove hook.
+- Codex: not installed (page says "Not installed"; ~/.codex/hooks.json has no PhoneBox entry; a backup
+  hooks.json.phonebox.bak from 03:13 exists).
+
+### Fix: "Bluetooth notification instead of the Claude one" (2026-12-05)
+- Cause: PhoneBox's own "session finished" toast reads "<session title> finished". This chat's title is
+  "Phone control panel via Bluetooth (fork)", so the toast looked like a Bluetooth notification and carried none
+  of Claude's message. The permission path itself works: a test PermissionRequest showed the Allow/Deny card on the
+  phone within 8 s (left unanswered, it expired). The agent had received no real permission prompt since the hook
+  was installed (this chat runs with bypass permissions).
+- Hook script `dev\claude-hooks\phone-notify.ps1 -Kind stop|notification|prompt -Source claude|codex`
+  (prints nothing, always exits 0). It leaves a note on the agent as pushed value `phone_note_<time>` (10-min TTL):
+  - stop -> "Finished" + the agent's whole last message (light markdown clean-up, up to 6000 chars).
+  - notification (Claude: idle_prompt, agent_needs_input, elicitation dialogs) -> "Needs you" + the text.
+    permission_prompt is skipped: the PermissionRequest card already shows it.
+  - prompt (UserPromptSubmit) -> {clear: session}: you went on in that session on the PC, its note leaves the phone.
+- Hooks (backups ~/.claude/settings.json.phone-notify.bak, .phone-notify2.bak, ~/.codex/hooks.json.phone-notify.bak):
+  - ~/.claude/settings.json: async Stop, Notification, UserPromptSubmit entries running the script.
+  - ~/.codex/hooks.json: Stop (`stop codex`) and UserPromptSubmit (`prompt codex`). Codex asks to trust new hooks
+    once (Codex `/hooks`).
+  - Undo: delete the entries that mention phone-notify.ps1.
+- PhoneBox setting `display.finishToast = false`: its "<title> finished" toast is replaced by the note card.
+  Undo: Settings > Display, turn it back on.
+- PC bridge (PhoneBoxBtBridge.exe; previous builds out\PhoneBoxBtBridge.v4/.v5.exe.bak; compile now needs
+  `/r:System.Web.Extensions.dll`): WatchPanel thread, every 2 s on the agent's local port:
+  - GET /api/approvals: CARD frame to the phone on change; while a card waits, and 60 s after, PC idle is sent as 0
+    so the idle clock does not cover the card.
+  - GET /api/push: each `phone_note_*` goes to the phone as a NOTE frame (oldest first), then is deleted.
+- Panel settings 1.12 (NoteCard.java): the note as a card over the dimmed panel (78% wide, gap around it).
+  Claude Code: orange #D97757 with a pixel robot logo; Codex: white with a six-loop knot logo. Header: agent,
+  Finished / Needs you, session · time · "1 of N". The whole message at the largest size that fits (22 down to
+  14 sp; very long ones scroll). Closes on Done, a tap beside the card, or by itself after 30 s (90 s for Needs you).
+  A newer note of the same session replaces the older one; up to 20 queue (Next, Clear all). Steps aside while a
+  permission card waits, then comes back. Keeps the idle clock away while shown. Vibrates on arrival (VIBRATE added).
+- App updates over adb: `am start -f 0x20000000 -n panel.btbridge/.MainActivity --es maintenance on` (the
+  single-top flag makes the running screen get the command), then `adb install -r -t`.
+- Tested: Claude and Codex notes (colours, logos, queue), tap beside closes, auto-close at 30 s, prompt clears the
+  session's note, note hides under a permission test card and returns after (test card left unanswered).
+- Message text from Claude and Codex goes to the phone panel.
+
+## Accounts
+A Google and a Mi account were signed in to enable "Install via USB". Device-owner (full kiosk lock)
+needs zero accounts: sign out of both before `dpm set-device-owner`.
+
+## Restore
+One package: `adb shell cmd package install-existing <package>`
+Glance: `adb shell pm enable com.miui.android.fashiongallery`
+Everything: factory reset.

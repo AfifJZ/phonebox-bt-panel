@@ -1,0 +1,383 @@
+package panel.btbridge;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothSocket;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.os.IBinder;
+import android.util.Log;
+
+import java.io.DataInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * Listens on 127.0.0.1:8766 and carries every accepted TCP connection over one RFCOMM link to the PC bridge
+ * (see PROTOCOL.md). Runs as a foreground service, started at boot, and keeps reconnecting the link.
+ */
+public class BridgeService extends Service {
+    static final String TAG = "BtBridge";
+    static final UUID SERVICE_UUID = UUID.fromString("7d1f3b2a-5c6e-4f80-9a1b-2c3d4e5f6a70");
+    static final String PREFS = "bridge";
+    static final String PREF_PC = "pc";
+    /** The PC's Bluetooth address; can be changed with: am start -n panel.btbridge/.MainActivity --es pc AA:BB:.. */
+    static final String DEFAULT_PC = "F4:4E:B4:B4:24:58";
+    static final int LOCAL_PORT = 8766;
+
+    static final int HELLO = 1, OPEN = 2, DATA = 3, CLOSE = 4, PING = 5, PONG = 6, TIME = 7, IDLE = 8, NOTE = 9, CARD = 10;
+    static final byte[] HELLO_PAYLOAD = {'P', 'B', 'B', 'T', '1'};
+    static final int MAX_PAYLOAD = 8192;
+    static final long PING_EVERY_MS = 4000, DEAD_AFTER_MS = 12000;
+
+    /** What the activity shows. */
+    static volatile String status = "starting";
+    static volatile int openStreams = 0;
+
+    private volatile boolean running;
+    private ServerSocket server;
+    private volatile Link link;
+    private final Object linkChanged = new Object();
+
+    @Override public IBinder onBind(Intent intent) { return null; }
+
+    @Override public void onCreate() {
+        super.onCreate();
+        startForeground(1, notification("Starting"));
+        running = true;
+        new Thread(() -> linkLoop(), "bt-link").start();
+        new Thread(() -> acceptLoop(), "tcp-accept").start();
+        new Thread(() -> lockdownLoop(), "lockdown").start();
+        cameraBand = new CameraBand(this);
+        cameraBand.start();
+        IdleClock.onLinkDown(this); // no link yet: the clock shows if none comes within a minute
+        PanelGestures.ensureEnabled(this);
+    }
+
+    /** The black band over the camera strip (see CameraBand); re-checked by the lockdown loop every 5 s. */
+    static volatile CameraBand cameraBand;
+
+    /**
+     * While this app is the device owner and lockdown is wanted: applies the policies once, then keeps the PhoneBox
+     * panel in lock task mode (checked every 5 s), so the phone is locked from boot, before the PC link is up.
+     */
+    private void lockdownLoop() {
+        boolean applied = false;
+        int misses = 0; // launches that did not end in lock task: back off so a failing lock can't restart PhoneBox in a loop
+        while (running) {
+            long wait = 5000;
+            if (Lockdown.isOwner(this) && Lockdown.wanted(this)) {
+                if (!applied) { lockdownStatus = Lockdown.apply(this); applied = true; }
+                Lockdown.checkMaintenance(this);
+                if (Lockdown.locked(this)) {
+                    misses = 0;
+                } else {
+                    if (misses > 0) Log.w(TAG, "panel not locked after " + misses + " launch(es)");
+                    Lockdown.launchLockedPanel(this);
+                    misses++;
+                    wait = Math.min(5000L << Math.min(misses - 1, 4), 60000L); // 5, 10, 20, 40, 60 s
+                }
+            } else {
+                applied = false;
+                misses = 0;
+                lockdownStatus = Lockdown.isOwner(this) ? "lockdown off" : "not device owner";
+            }
+            CameraBand band = cameraBand;
+            if (band != null) band.refresh();
+            sleep(wait);
+        }
+    }
+
+    static volatile String lockdownStatus = "";
+
+    @Override public int onStartCommand(Intent intent, int flags, int startId) { return START_STICKY; }
+
+    @Override public void onDestroy() {
+        running = false;
+        try { if (server != null) server.close(); } catch (IOException ignored) { }
+        Link l = link;
+        if (l != null) l.close("service stopped");
+        if (cameraBand != null) cameraBand.stop();
+        super.onDestroy();
+    }
+
+    // ------------------------------------------------------------------ notification / status
+
+    private Notification notification(String text) {
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        nm.createNotificationChannel(new NotificationChannel("bridge", "Bridge", NotificationManager.IMPORTANCE_LOW));
+        PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), 0);
+        return new Notification.Builder(this, "bridge")
+                .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+                .setContentTitle("BT Bridge")
+                .setContentText(text)
+                .setContentIntent(open)
+                .setOngoing(true)
+                .build();
+    }
+
+    private void setStatus(String text) {
+        status = text;
+        Log.i(TAG, text);
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        nm.notify(1, notification(text));
+    }
+
+    // ------------------------------------------------------------------ RFCOMM link
+
+    static String pcAddress(Context c) {
+        SharedPreferences p = c.getSharedPreferences(PREFS, MODE_PRIVATE);
+        return p.getString(PREF_PC, DEFAULT_PC);
+    }
+
+    private void linkLoop() {
+        long backoff = 2000;
+        while (running) {
+            BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+            if (adapter == null || !adapter.isEnabled()) {
+                setStatus("Bluetooth is off");
+                sleep(3000);
+                continue;
+            }
+            String pc = pcAddress(this);
+            BluetoothSocket socket = null;
+            try {
+                BluetoothDevice device = adapter.getRemoteDevice(pc);
+                setStatus("Connecting to " + pc);
+                adapter.cancelDiscovery();
+                socket = device.createRfcommSocketToServiceRecord(SERVICE_UUID);
+                socket.connect();
+                Link l = new Link(this, socket);
+                l.start();
+                synchronized (linkChanged) { link = l; linkChanged.notifyAll(); }
+                IdleClock.onLinkUp(this);
+                setStatus("Connected to " + pc);
+                backoff = 2000;
+                l.awaitClosed();
+                synchronized (linkChanged) { if (link == l) link = null; }
+                IdleClock.onLinkDown(this);
+                setStatus("Link lost: " + l.closeReason);
+            } catch (Exception e) {
+                if (socket != null) try { socket.close(); } catch (IOException ignored) { }
+                setStatus("PC not reachable (" + e.getMessage() + "), retry in " + backoff / 1000 + " s");
+                sleep(backoff);
+                backoff = Math.min(backoff * 2, 15000);
+            }
+        }
+    }
+
+    /** The current link, waiting up to [ms] for one to come up. */
+    private Link awaitLink(long ms) {
+        long end = System.currentTimeMillis() + ms;
+        synchronized (linkChanged) {
+            while (link == null && running) {
+                long left = end - System.currentTimeMillis();
+                if (left <= 0) break;
+                try { linkChanged.wait(left); } catch (InterruptedException e) { break; }
+            }
+            return link;
+        }
+    }
+
+    // ------------------------------------------------------------------ local TCP side
+
+    private void acceptLoop() {
+        while (running) {
+            try {
+                server = new ServerSocket();
+                server.setReuseAddress(true);
+                server.bind(new java.net.InetSocketAddress(InetAddress.getByName("127.0.0.1"), LOCAL_PORT), 16);
+                while (running) {
+                    final Socket client = server.accept();
+                    new Thread(() -> serve(client), "tcp-client").start();
+                }
+            } catch (IOException e) {
+                if (!running) return;
+                setStatus("Local port " + LOCAL_PORT + " busy: " + e.getMessage());
+                try { if (server != null) server.close(); } catch (IOException ignored) { }
+                sleep(3000);
+            }
+        }
+    }
+
+    private void serve(Socket client) {
+        Link l = awaitLink(3000);
+        if (l == null) { closeQuietly(client); return; }
+        try { client.setTcpNoDelay(true); } catch (IOException ignored) { }
+        l.carry(client);
+    }
+
+    // ------------------------------------------------------------------ one RFCOMM link and its streams
+
+    // static: javac 21+ writes an unnamed MethodParameters entry for an inner class's outer-instance parameter,
+    // which the d8 in build-tools 34 crashes on
+    static final class Link {
+        final BluetoothSocket socket;
+        final DataInputStream in;
+        final OutputStream out;
+        final ConcurrentHashMap<Integer, Socket> streams = new ConcurrentHashMap<>();
+        final AtomicInteger nextId = new AtomicInteger(1);
+        volatile boolean closed;
+        volatile String closeReason = "";
+        volatile long lastHeard = System.currentTimeMillis();
+        private final Object writeLock = new Object();
+        private final Object closedLock = new Object();
+
+        final Context ctx;
+
+        Link(Context ctx, BluetoothSocket socket) throws IOException {
+            this.ctx = ctx.getApplicationContext();
+            this.socket = socket;
+            this.in = new DataInputStream(socket.getInputStream());
+            this.out = socket.getOutputStream();
+        }
+
+        void start() throws IOException {
+            send(HELLO, 0, HELLO_PAYLOAD, HELLO_PAYLOAD.length);
+            int type = in.readUnsignedByte();
+            in.readInt();
+            int len = in.readUnsignedShort();
+            byte[] payload = new byte[len];
+            in.readFully(payload);
+            if (type != HELLO || !new String(payload, "US-ASCII").equals("PBBT1")) throw new IOException("not a PBBT1 bridge");
+            lastHeard = System.currentTimeMillis();
+            new Thread(() -> readLoop(), "bt-read").start();
+            new Thread(() -> pingLoop(), "bt-ping").start();
+        }
+
+        void send(int type, int stream, byte[] buf, int len) throws IOException {
+            synchronized (writeLock) {
+                byte[] head = new byte[7];
+                head[0] = (byte) type;
+                head[1] = (byte) (stream >>> 24); head[2] = (byte) (stream >>> 16);
+                head[3] = (byte) (stream >>> 8); head[4] = (byte) stream;
+                head[5] = (byte) (len >>> 8); head[6] = (byte) len;
+                out.write(head);
+                if (len > 0) out.write(buf, 0, len);
+                out.flush();
+            }
+        }
+
+        void carry(final Socket client) {
+            final int id = nextId.getAndIncrement();
+            streams.put(id, client);
+            openStreams = streams.size();
+            try {
+                send(OPEN, id, null, 0);
+                InputStream cin = client.getInputStream();
+                byte[] buf = new byte[MAX_PAYLOAD];
+                int n;
+                while ((n = cin.read(buf)) > 0) send(DATA, id, buf, n);
+            } catch (IOException ignored) {
+            } finally {
+                if (streams.remove(id) != null) {
+                    try { send(CLOSE, id, null, 0); } catch (IOException ignored) { }
+                }
+                openStreams = streams.size();
+                closeQuietly(client);
+            }
+        }
+
+        private void readLoop() {
+            try {
+                byte[] buf = new byte[65536];
+                while (!closed) {
+                    int type = in.readUnsignedByte();
+                    int stream = in.readInt();
+                    int len = in.readUnsignedShort();
+                    in.readFully(buf, 0, len);
+                    lastHeard = System.currentTimeMillis();
+                    switch (type) {
+                        case DATA: {
+                            Socket s = streams.get(stream);
+                            if (s == null) { send(CLOSE, stream, null, 0); break; }
+                            try { s.getOutputStream().write(buf, 0, len); }
+                            catch (IOException e) { streams.remove(stream); closeQuietly(s); send(CLOSE, stream, null, 0); }
+                            break;
+                        }
+                        case CLOSE: {
+                            Socket s = streams.remove(stream);
+                            openStreams = streams.size();
+                            if (s != null) closeQuietly(s);
+                            break;
+                        }
+                        case PING: send(PONG, 0, null, 0); break;
+                        case IDLE: {
+                            // PC keyboard/mouse idle time in seconds, 4 bytes big-endian
+                            if (len >= 4) IdleClock.onPcIdle(ctx, ((buf[0] & 0xFF) << 24) | ((buf[1] & 0xFF) << 16) | ((buf[2] & 0xFF) << 8) | (buf[3] & 0xFF));
+                            break;
+                        }
+                        case NOTE: {
+                            // an AI coding agent's notification as UTF-8 JSON (PC bridge, from the hook script)
+                            NoteCard.onNote(ctx, new String(buf, 0, len, java.nio.charset.StandardCharsets.UTF_8));
+                            break;
+                        }
+                        case CARD: {
+                            // 1 byte: a PhoneBox permission card is waiting (1) or not (0)
+                            NoteCard.onCardWaiting(ctx, len > 0 && buf[0] != 0);
+                            break;
+                        }
+                        case TIME: {
+                            // PC clock: 8 bytes UTC ms, then 2 bytes signed UTC offset in minutes (big-endian)
+                            if (len < 10) break;
+                            long ms = 0;
+                            for (int i = 0; i < 8; i++) ms = (ms << 8) | (buf[i] & 0xFF);
+                            int offset = (short) (((buf[8] & 0xFF) << 8) | (buf[9] & 0xFF));
+                            final long pcMs = ms; final int pcOffset = offset;
+                            new Thread(() -> Lockdown.syncTime(ctx, pcMs, pcOffset), "time-sync").start();
+                            break;
+                        }
+                        default: break; // PONG, HELLO: only lastHeard matters
+                    }
+                }
+            } catch (IOException e) {
+                close("read: " + e.getMessage());
+            }
+        }
+
+        private void pingLoop() {
+            while (!closed) {
+                sleep(PING_EVERY_MS);
+                if (closed) return;
+                if (System.currentTimeMillis() - lastHeard > DEAD_AFTER_MS) { close("no answer for 12 s"); return; }
+                try { send(PING, 0, null, 0); } catch (IOException e) { close("write: " + e.getMessage()); return; }
+            }
+        }
+
+        void close(String reason) {
+            synchronized (closedLock) {
+                if (closed) return;
+                closed = true;
+                closeReason = reason;
+                closedLock.notifyAll();
+            }
+            try { socket.close(); } catch (IOException ignored) { }
+            for (Socket s : streams.values()) closeQuietly(s);
+            streams.clear();
+            openStreams = 0;
+        }
+
+        void awaitClosed() {
+            synchronized (closedLock) {
+                while (!closed) try { closedLock.wait(); } catch (InterruptedException e) { return; }
+            }
+        }
+    }
+
+    static void closeQuietly(Socket s) { try { s.close(); } catch (IOException ignored) { } }
+
+    static void sleep(long ms) { try { Thread.sleep(ms); } catch (InterruptedException ignored) { } }
+}

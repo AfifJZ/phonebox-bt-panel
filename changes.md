@@ -282,6 +282,16 @@ Battery saver → PhoneBox → No restrictions, plus Autostart on, for a setting
   session's note, note hides under a permission test card and returns after (test card left unanswered).
 - Message text from Claude and Codex goes to the phone panel.
 
+## File locations (2026-12-05)
+- Runtime now lives in PhoneBox's own folder `%LOCALAPPDATA%\PhoneBox\bt-bridge`: PhoneBoxBtBridge.exe (+ its log)
+  and phone-notify.ps1. Startup shortcut "PhoneBox BT Bridge.lnk" and the 5 hook entries (~/.claude/settings.json,
+  ~/.codex/hooks.json) point there. PhoneBox's uninstaller deletes that folder too (the bridge only serves PhoneBox).
+  Re-deploy after a rebuild: `dev\btbridge\pc\deploy.ps1` from a normal PowerShell window.
+- Project source and notes: git repository (this folder), backed up to a private GitHub repository. Not in git:
+  `dev\android-sdk` (re-downloadable), build outputs (`out\`), logs.
+- Sent to the Recycle Bin: dev\downloads (SDK zips), dev\phonebox (PhoneBox source clone), the PAN scripts, one-off
+  fix scripts, logs, screen-annotated.png, phone-battery-tile.html, bridge builds v1-v4.
+
 ## Accounts
 A Google and a Mi account were signed in to enable "Install via USB". Device-owner (full kiosk lock)
 needs zero accounts: sign out of both before `dpm set-device-owner`.

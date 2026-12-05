@@ -401,6 +401,8 @@ Battery saver → PhoneBox → No restrictions, plus Autostart on, for a setting
   `min(50vh,30vw)` so the time keeps its size. Now playing one column wider to the left (`media-custom` x 5 w 7);
   cover box 70% of the tile's height, centred. Prev / play-pause / next centred under the position bar. Bottom row unchanged. Undo: clock w 6 and `min(50vh,25vw)`, media x 6
   w 6, cover `height: 100%`, quota line from git history of dev/clock-tile.html.
+- PhoneBox no longer goes back to Home by itself: `display.idleReturnSec` 90 -> 0 ("0 = never" in PhoneBox's own
+  settings page; no page has its own `idleSec`, no page rules). Undo: set it back to 90.
 
 ## Panel's own Control center (2026-12-05, Panel settings 1.25)
 - MIUI 12.0 won't drop Wi-Fi / Mobile data from its Control center or add a volume slider, so the user chose a copy

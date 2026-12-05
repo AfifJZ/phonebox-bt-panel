@@ -12,12 +12,13 @@ Bluetooth link to the PC instead of a cable or Wi-Fi.
     `phone\build.ps1` (needs a JDK and `dev\android-sdk` with build-tools 34 and platform 29; the SDK is not in git). `phone\btbridge.keystore` signs the app: the
     device-owner app can only be updated with this same key, so keep it.
   - `pc/` — `PhoneBoxBtBridge.cs` (compile:
-    `csc /nologo /target:winexe /platform:x64 /optimize+ /r:System.Web.Extensions.dll /r:System.Drawing.dll /out:out\PhoneBoxBtBridge.exe PhoneBoxBtBridge.cs`),
+    `csc /nologo /target:winexe /platform:x64 /optimize+ /r:System.Web.Extensions.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:Microsoft.CSharp.dll /r:System.Core.dll /out:out\PhoneBoxBtBridge.exe PhoneBoxBtBridge.cs LaptopApps.cs`),
     `deploy.ps1` installs it with the hook script into `%LOCALAPPDATA%\PhoneBox\bt-bridge` and restarts it.
 - `dev/claude-hooks/phone-notify.ps1` — Claude Code / Codex hook: the agent's message as a card on the phone.
 - `dev/clock-tile.html`, `dev/media-tile.html` — PhoneBox Custom HTML widgets for the Home clock and Now playing.
-- `dev/laptop-apps.py`, `dev/laptop-apps-tile.html` — the Phone page's "Laptop" list: one PhoneBox shortcut per
-  Start-menu app (`python -I dev\laptop-apps.py startapps.json backup.json`, see the script).
+- `dev/phone-page.py`, `dev/phone-page-tile.html` — PhoneBox's Phone page: Phone (Settings, Security) top left, the
+  chosen laptop apps with their own icons round it (`python -I dev\phone-page.py backup.json`). The PC bridge
+  (`pc\LaptopApps.cs`) lists the Start menu apps and pushes them; Start menu "Panel laptop apps" chooses them on the PC.
 - `dev/restore-finddevice.sh`, `dev/remove-round3.sh` — phone recovery and debloat records.
 - `design/` — screenshots of the panel pages.
 

@@ -1,0 +1,350 @@
+// The Phone page's "Laptop" side (dev\phone-page-tile.html, a PhoneBox Custom HTML widget): the PC's Start menu apps
+// with their own icons, the ones chosen to show, and the commands PhoneBox's shortcuts run on a tap:
+//   PhoneBoxBtBridge.exe --open N    opens laptop app N (its index in the pushed list)
+//   PhoneBoxBtBridge.exe --pick N    shows or hides laptop app N on the phone (the phone's edit mode)
+//   PhoneBoxBtBridge.exe --phone-app N  opens phone app N (0 Settings, 1 Security) through the running bridge's link
+//   PhoneBoxBtBridge.exe --choose    a window on the PC to choose the apps (Start menu: "Panel laptop apps")
+// PhoneBox passes N as the last argument (a shortcut whose value has a range). The running bridge keeps the list in
+// laptop-apps.json, the chosen apps (their AppIDs) in laptop-chosen.json, both next to the exe, and pushes
+// "laptop_apps" to the agent: {"apps":[name...],"shown":[index...],"chunks":K}, and the icons (PNG data URLs, in list
+// order) in "laptop_icons_0".."laptop_icons_K-1" as {"from":first index,"i":[...]}: the agent takes at most 64 KB a
+// pushed value. Commands from other
+// processes reach it on the named pipe \\.\pipe\PhoneBoxBtBridge ("reload", "phone N"); only this user may write it.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.IO.Pipes;
+using System.Linq;
+using System.Net;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace PanelBridge
+{
+    sealed class LaptopApp
+    {
+        public string Name, Id; // Id: the AppUserModelID (shell:AppsFolder\Id), or a full path
+    }
+
+    static class LaptopApps
+    {
+        const string PipeName = "PhoneBoxBtBridge";
+        const int IconPx = 48, ChunkChars = 60000;
+        static readonly AutoResetEvent Reload = new AutoResetEvent(false);
+        // Start menu entries that are not apps to open: documents, links, tools of other apps, duplicate variants
+        static readonly HashSet<string> Skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
+            "Git FAQs (Frequently Asked Questions)", "What is new in the latest version", "User Guide",
+            "Install Additional Tools for Node.js", "Keutamaan Bahasa Office", "Log Telemetri untuk Office",
+            "Power Automate Troubleshooter", "VLC media player - reset preferences and cache files", "VLC media player skinned",
+            "Skype for Business Recording Manager", "Windows PowerShell (x86)", "Windows PowerShell ISE 5.1 (x86)",
+            "ODBC Data Sources (32-bit)", "AMD Bug Report Tool", "Spreadsheet Compare", "PhoneBox" };
+        static readonly Regex SkipWords = new Regex("uninstall|readme|release notes|license|documentation|website|on the web|changelog", RegexOptions.IgnoreCase);
+
+        static string Dir { get { return AppDomain.CurrentDomain.BaseDirectory; } }
+        static string ListPath { get { return Path.Combine(Dir, "laptop-apps.json"); } }
+        static string ChosenPath { get { return Path.Combine(Dir, "laptop-chosen.json"); } }
+
+        // ------------------------------------------------------------------ commands from PhoneBox's shortcuts
+
+        /// <summary>Handles --open / --pick / --phone-app / --choose; false for any other command line.</summary>
+        public static bool Command(string[] args)
+        {
+            if (args.Length == 0) return false;
+            string cmd = args[0];
+            if (cmd == "--choose") { Choose(); return true; }
+            if (cmd != "--open" && cmd != "--pick" && cmd != "--phone-app") return false;
+            int n;
+            if (args.Length < 2 || !int.TryParse(args[args.Length - 1], out n) || n < 0) { Log.Write(cmd + ": no number"); return true; }
+            try
+            {
+                if (cmd == "--phone-app") { if (n <= 1) Send("phone " + n); return true; }
+                var apps = ReadList();
+                if (n >= apps.Count) { Log.Write(cmd + " " + n + ": no such app"); return true; }
+                var app = apps[n];
+                if (cmd == "--open") { Open(app); Log.Write("laptop app opened from the phone: " + app.Name); return true; }
+                var chosen = ReadChosen();
+                if (!chosen.Remove(app.Id)) chosen.Add(app.Id);
+                WriteChosen(chosen);
+                Log.Write("laptop app " + (chosen.Contains(app.Id) ? "shown" : "hidden") + " from the phone: " + app.Name);
+                Send("reload");
+            }
+            catch (Exception e) { Log.Write(cmd + ": " + e.Message); }
+            return true;
+        }
+
+        static void Open(LaptopApp app)
+        {
+            var info = Regex.IsMatch(app.Id, @"^[A-Za-z]:\\")
+                ? new ProcessStartInfo(app.Id) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(app.Id) }
+                : new ProcessStartInfo("shell:AppsFolder\\" + app.Id) { UseShellExecute = true };
+            Process.Start(info);
+        }
+
+        /// <summary>A command for the running bridge, on its pipe; nothing when it is not running.</summary>
+        static void Send(string line)
+        {
+            try
+            {
+                using (var pipe = new NamedPipeClientStream(".", PipeName, PipeDirection.Out))
+                {
+                    pipe.Connect(2000);
+                    byte[] b = Encoding.UTF8.GetBytes(line + "\n");
+                    pipe.Write(b, 0, b.Length);
+                }
+            }
+            catch (Exception e) { Log.Write("bridge not reached (" + line + "): " + e.Message); }
+        }
+
+        // ------------------------------------------------------------------ the running bridge
+
+        /// <summary>Starts the list keeper and the pipe server (the running bridge only).</summary>
+        public static void Start(Func<Link> link)
+        {
+            var keeper = new Thread(Keep); keeper.IsBackground = true; keeper.SetApartmentState(ApartmentState.STA); keeper.Start();
+            var server = new Thread(() => Serve(link)); server.IsBackground = true; server.Start();
+        }
+
+        static void Serve(Func<Link> link)
+        {
+            while (true)
+            {
+                try
+                {
+                    using (var pipe = new NamedPipeServerStream(PipeName, PipeDirection.In, 1))
+                    {
+                        pipe.WaitForConnection();
+                        string line;
+                        using (var reader = new StreamReader(pipe, Encoding.UTF8)) line = (reader.ReadLine() ?? "").Trim();
+                        if (line == "reload") Reload.Set();
+                        else if (line == "phone 0" || line == "phone 1")
+                        {
+                            var l = link();
+                            string app = line == "phone 0" ? "settings" : "security";
+                            if (l != null && !l.Closed && l.SendOpenApp("{\"app\":\"" + app + "\"}")) Log.Write("phone app opened from the phone page: " + app);
+                            else Log.Write("phone app " + app + ": no link");
+                        }
+                    }
+                }
+                catch (Exception e) { Log.Write("pipe: " + e.Message); Thread.Sleep(1000); }
+            }
+        }
+
+        /// <summary>
+        /// Every 10 minutes, and at once after a pick: reads the Start menu apps (new ones get their icon), keeps the list
+        /// in laptop-apps.json and pushes "laptop_apps" when it or the chosen apps changed. Icons of every app go with it,
+        /// so the phone's edit mode shows them too; only what changed is pushed again.
+        /// </summary>
+        static void Keep()
+        {
+            var icons = new Dictionary<string, string>();
+            var pushed = new Dictionary<string, string>(); // key -> what was pushed under it
+            string lastError = null;
+            var json = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = 32 * 1024 * 1024 };
+            while (true)
+            {
+                try
+                {
+                    var apps = StartApps();
+                    foreach (var a in apps) if (!icons.ContainsKey(a.Id)) icons[a.Id] = Icon(a.Id, IconPx);
+                    File.WriteAllText(ListPath, json.Serialize(apps.Select(a => new Dictionary<string, object> { { "n", a.Name }, { "id", a.Id } }).ToList()), Encoding.UTF8);
+                    if (!File.Exists(ChosenPath)) WriteChosen(apps.Where(a => a.Name == "Brave").Select(a => a.Id).ToList());
+                    var chosen = new HashSet<string>(ReadChosen());
+
+                    // the icons in chunks of at most ChunkChars, in list order
+                    var values = new Dictionary<string, string>();
+                    int from = 0, k = 0;
+                    while (from < apps.Count)
+                    {
+                        var part = new List<string>();
+                        int size = 0;
+                        while (from + part.Count < apps.Count)
+                        {
+                            string icon = icons[apps[from + part.Count].Id] ?? "";
+                            if (part.Count > 0 && size + icon.Length + 3 > ChunkChars) break;
+                            part.Add(icon.Length + 30 > ChunkChars ? "" : icon);
+                            size += icon.Length + 3;
+                        }
+                        values["laptop_icons_" + k++] = json.Serialize(new Dictionary<string, object> { { "from", from }, { "i", part } });
+                        from += part.Count;
+                    }
+                    values["laptop_apps"] = json.Serialize(new Dictionary<string, object> {
+                        { "apps", apps.Select(a => a.Name).ToList() },
+                        { "shown", Enumerable.Range(0, apps.Count).Where(i => chosen.Contains(apps[i].Id)).ToList() },
+                        { "chunks", k } });
+
+                    int sent = 0;
+                    using (var web = new WebClient())
+                    {
+                        web.Encoding = Encoding.UTF8;
+                        // icons first, so the list never points at icons not there yet; the list last
+                        foreach (var key in values.Keys.OrderBy(x => x == "laptop_apps" ? 1 : 0).ThenBy(x => x, StringComparer.Ordinal).ToList())
+                        {
+                            string old;
+                            if (pushed.TryGetValue(key, out old) && old == values[key]) continue;
+                            web.Headers[HttpRequestHeader.ContentType] = "application/json";
+                            web.UploadString("http://127.0.0.1:8765/api/push/" + key, "POST", values[key]);
+                            pushed[key] = values[key];
+                            sent += values[key].Length;
+                        }
+                        foreach (var key in pushed.Keys.Where(x => !values.ContainsKey(x)).ToList())
+                        {
+                            try { web.UploadString("http://127.0.0.1:8765/api/push/" + key, "DELETE", ""); } catch (WebException) { }
+                            pushed.Remove(key);
+                        }
+                    }
+                    if (sent > 0) Log.Write("laptop apps pushed: " + apps.Count + " apps, " + chosen.Count + " shown, " + k + " icon parts, " + sent / 1024 + " KB sent");
+                    lastError = null;
+                }
+                catch (Exception e) { if (e.Message != lastError) { Log.Write("laptop apps: " + e.Message); lastError = e.Message; } }
+                Reload.WaitOne(lastError == null ? 10 * 60 * 1000 : 30 * 1000);
+            }
+        }
+
+        // ------------------------------------------------------------------ the list, the chosen apps, the icons
+
+        /// <summary>The Start menu's apps (as Get-StartApps lists them), sorted by name, without the skipped entries.</summary>
+        static List<LaptopApp> StartApps()
+        {
+            var found = new List<LaptopApp>();
+            Type t = Type.GetTypeFromProgID("Shell.Application");
+            object shell = Activator.CreateInstance(t);
+            try
+            {
+                dynamic folder = ((dynamic)shell).NameSpace("shell:::{4234d49b-0245-4df3-b780-3893943456e1}");
+                foreach (dynamic item in folder.Items())
+                {
+                    string name = ((string)item.Name ?? "").Trim(), id = ((string)item.Path ?? "").Trim();
+                    if (name.Length == 0 || id.Length == 0 || Skip.Contains(name) || SkipWords.IsMatch(name) || id.StartsWith("http", StringComparison.OrdinalIgnoreCase)) continue;
+                    found.Add(new LaptopApp { Name = name, Id = id });
+                }
+            }
+            finally { Marshal.FinalReleaseComObject(shell); }
+            // the same name twice (an app and a browser's web app of it): the web one says so
+            var counts = found.GroupBy(a => a.Name).ToDictionary(g => g.Key, g => g.Count());
+            foreach (var a in found) if (counts[a.Name] > 1 && a.Id.Contains("._crx_")) a.Name += " (web)";
+            return found.OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(a => a.Id, StringComparer.Ordinal).ToList();
+        }
+
+        static List<LaptopApp> ReadList()
+        {
+            var json = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = 32 * 1024 * 1024 };
+            var list = json.Deserialize<List<Dictionary<string, object>>>(File.ReadAllText(ListPath, Encoding.UTF8));
+            return list.Select(d => new LaptopApp { Name = (string)d["n"], Id = (string)d["id"] }).ToList();
+        }
+
+        static List<string> ReadChosen()
+        {
+            try { return new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<List<string>>(File.ReadAllText(ChosenPath, Encoding.UTF8)) ?? new List<string>(); }
+            catch (Exception) { return new List<string>(); }
+        }
+
+        static void WriteChosen(List<string> chosen)
+        {
+            string tmp = ChosenPath + ".tmp";
+            File.WriteAllText(tmp, new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(chosen), Encoding.UTF8);
+            if (File.Exists(ChosenPath)) File.Replace(tmp, ChosenPath, null); else File.Move(tmp, ChosenPath);
+        }
+
+        [ComImport, Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IShellItemImageFactory { [PreserveSig] int GetImage(SIZE size, int flags, out IntPtr bitmap); }
+        [StructLayout(LayoutKind.Sequential)] struct SIZE { public int cx, cy; }
+        [StructLayout(LayoutKind.Sequential)] struct BITMAP { public int bmType, bmWidth, bmHeight, bmWidthBytes; public ushort bmPlanes, bmBitsPixel; public IntPtr bmBits; }
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
+        static extern void SHCreateItemFromParsingName(string path, IntPtr bindContext, [MarshalAs(UnmanagedType.LPStruct)] Guid riid, out IShellItemImageFactory item);
+        [DllImport("gdi32.dll")] static extern int GetObject(IntPtr h, int size, ref BITMAP bm);
+        [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr h);
+
+        /// <summary>An app's own icon from the Windows shell, as a PNG data URL ([px] square), or null.</summary>
+        static string Icon(string id, int px)
+        {
+            using (var bmp = IconBitmap(id, px))
+            {
+                if (bmp == null) return null;
+                using (var ms = new MemoryStream()) { bmp.Save(ms, ImageFormat.Png); return "data:image/png;base64," + Convert.ToBase64String(ms.ToArray()); }
+            }
+        }
+
+        public static Bitmap IconBitmap(string id, int px)
+        {
+            IntPtr h = IntPtr.Zero;
+            try
+            {
+                IShellItemImageFactory item;
+                SHCreateItemFromParsingName("shell:AppsFolder\\" + id, IntPtr.Zero, typeof(IShellItemImageFactory).GUID, out item);
+                const int ICONONLY = 0x4;
+                if (item.GetImage(new SIZE { cx = px, cy = px }, ICONONLY, out h) != 0 || h == IntPtr.Zero) return null;
+                var bm = new BITMAP();
+                GetObject(h, Marshal.SizeOf(typeof(BITMAP)), ref bm);
+                if (bm.bmBits == IntPtr.Zero || bm.bmBitsPixel != 32) return null;
+                // a 32-bit DIB section with premultiplied alpha, bottom row first
+                using (var view = new Bitmap(bm.bmWidth, bm.bmHeight, bm.bmWidthBytes, PixelFormat.Format32bppPArgb, bm.bmBits))
+                {
+                    var copy = new Bitmap(px, px, PixelFormat.Format32bppArgb);
+                    using (var g = Graphics.FromImage(copy))
+                    {
+                        g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                        g.DrawImage(view, 0, 0, px, px);
+                    }
+                    copy.RotateFlip(RotateFlipType.RotateNoneFlipY);
+                    return copy;
+                }
+            }
+            catch (Exception) { return null; }
+            finally { if (h != IntPtr.Zero) DeleteObject(h); }
+        }
+
+        // ------------------------------------------------------------------ the chooser window on the PC
+
+        static void Choose()
+        {
+            List<LaptopApp> apps;
+            try { apps = ReadList(); }
+            catch (Exception) { MessageBox.Show("The bridge has not listed the apps yet: start it, wait a minute, try again.", "Panel laptop apps"); return; }
+            var chosen = new HashSet<string>(ReadChosen());
+            Application.EnableVisualStyles();
+            var form = new Form { Text = "Panel laptop apps: shown on the phone", Width = 760, Height = 620, StartPosition = FormStartPosition.CenterScreen, Font = new Font("Segoe UI", 10f) };
+            var top = new Panel { Dock = DockStyle.Top, Height = 44, Padding = new Padding(10, 10, 10, 4) };
+            var search = new TextBox { Dock = DockStyle.Fill };
+            var count = new Label { Dock = DockStyle.Right, Width = 140, TextAlign = ContentAlignment.MiddleRight };
+            top.Controls.Add(search); top.Controls.Add(count);
+            var list = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(8) };
+            var bottom = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 48, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(8) };
+            var save = new Button { Text = "Save", Width = 100, Height = 30 };
+            var cancel = new Button { Text = "Cancel", Width = 100, Height = 30 };
+            bottom.Controls.Add(save); bottom.Controls.Add(cancel);
+            var boxes = new List<CheckBox>();
+            Action counted = () => count.Text = boxes.Count(b => b.Checked) + " shown";
+            foreach (var a in apps)
+            {
+                var box = new CheckBox { Text = a.Name, Tag = a.Id, Checked = chosen.Contains(a.Id), Width = 228, Height = 40, AutoEllipsis = true,
+                    TextImageRelation = TextImageRelation.ImageBeforeText, ImageAlign = ContentAlignment.MiddleLeft, TextAlign = ContentAlignment.MiddleLeft };
+                box.Image = IconBitmap(a.Id, 28);
+                box.CheckedChanged += (s, e) => counted();
+                boxes.Add(box);
+                list.Controls.Add(box);
+            }
+            counted();
+            search.TextChanged += (s, e) =>
+            {
+                list.SuspendLayout();
+                foreach (var b in boxes) b.Visible = b.Text.IndexOf(search.Text, StringComparison.CurrentCultureIgnoreCase) >= 0;
+                list.ResumeLayout();
+            };
+            cancel.Click += (s, e) => form.Close();
+            save.Click += (s, e) =>
+            {
+                WriteChosen(boxes.Where(b => b.Checked).Select(b => (string)b.Tag).ToList());
+                Send("reload");
+                form.Close();
+            };
+            form.Controls.Add(list); form.Controls.Add(top); form.Controls.Add(bottom);
+            Application.Run(form);
+        }
+    }
+}

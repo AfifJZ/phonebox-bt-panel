@@ -39,7 +39,7 @@ public class BridgeService extends Service {
     static final String DEFAULT_PC = "F4:4E:B4:B4:24:58";
     static final int LOCAL_PORT = 8766;
 
-    static final int HELLO = 1, OPEN = 2, DATA = 3, CLOSE = 4, PING = 5, PONG = 6, TIME = 7, IDLE = 8, NOTE = 9, APPROVALS = 10, DECIDE = 11, PANEL = 12;
+    static final int HELLO = 1, OPEN = 2, DATA = 3, CLOSE = 4, PING = 5, PONG = 6, TIME = 7, IDLE = 8, NOTE = 9, APPROVALS = 10, DECIDE = 11, PANEL = 12, OPEN_APP = 13;
     static final byte[] HELLO_PAYLOAD = {'P', 'B', 'B', 'T', '1'};
     static final int MAX_PAYLOAD = 8192;
     static final long PING_EVERY_MS = 4000, DEAD_AFTER_MS = 12000;
@@ -194,6 +194,20 @@ public class BridgeService extends Service {
             if (Settings.Secure.getInt(c.getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, 0) != 1)
                 Settings.Secure.putString(c.getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, "1");
         } catch (Exception e) { Log.w(TAG, "control center: " + e.getMessage()); }
+    }
+
+    /**
+     * Opens one of the Phone page's two phone apps: the panel's Settings (Panel settings) or MIUI's Security. PhoneBox's
+     * Custom HTML page can't open phone apps itself, so its tap goes to the PC, whose bridge sends this frame back.
+     */
+    private static void openApp(Context c, String json) {
+        try {
+            String app = new org.json.JSONObject(json).optString("app");
+            Intent i = "settings".equals(app) ? new Intent(c, MainActivity.class)
+                    : "security".equals(app) ? c.getPackageManager().getLaunchIntentForPackage("com.miui.securitycenter") : null;
+            if (i == null) { Log.w(TAG, "open app: not allowed: " + app); return; }
+            c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
+        } catch (Exception e) { Log.w(TAG, "open app: " + e.getMessage()); }
     }
 
     /** Sends one frame on stream 0 to the PC bridge; false without a link or when the write fails. */
@@ -357,6 +371,11 @@ public class BridgeService extends Service {
                         case PANEL: {
                             // PhoneBox settings the Control center shows, as UTF-8 JSON {"rotate": bool} (PC bridge)
                             ControlCenter.onPanel(new String(buf, 0, len, java.nio.charset.StandardCharsets.UTF_8));
+                            break;
+                        }
+                        case OPEN_APP: {
+                            // a tap on PhoneBox's Phone page (PC bridge): {"app": "settings" | "security"}, nothing else
+                            openApp(ctx, new String(buf, 0, len, java.nio.charset.StandardCharsets.UTF_8));
                             break;
                         }
                         case TIME: {

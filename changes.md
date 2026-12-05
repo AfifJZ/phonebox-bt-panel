@@ -440,6 +440,26 @@ Battery saver → PhoneBox → No restrictions, plus Autostart on, for a setting
 - Undo: remove `pcapp-*` shortcuts, the Shortcuts widget's `ids`, and put back
   {"id":"phoneapps","type":"phoneapps","x":0,"y":0,"w":12,"h":6,"options":{"title":"Phone settings (only Settings opens)","confirm":true}}.
 
+## Phone page: P and L (2026-12-05, Panel settings 1.27)
+- The Phone page is one Custom HTML widget (dev\phone-page-tile.html, 12 x 6, no card), as the user drew it: Phone
+  top left (Settings = Panel settings, Security), inside a line that runs down beside it and turns under it with a
+  rounded corner; Laptop fills the rest, round it. PhoneBox won't overlap widgets, hence one widget. MIUI's own
+  Settings is no longer on the page (its gear is in the Control center).
+- Laptop: the apps chosen to show, with their own icons from Windows (shell IShellItemImageFactory, 48 px PNG).
+  "Choose" on the phone shows every app (chosen ones ticked), a tap shows / hides it; on the PC the Start menu entry
+  "Panel laptop apps" (PhoneBoxBtBridge.exe --choose) does the same in a window. First choice: Brave.
+- How: the PC bridge (pc\LaptopApps.cs) lists the Start menu apps every 10 min, keeps laptop-apps.json and
+  laptop-chosen.json next to its exe, and pushes "laptop_apps" (names, shown) and the icons in "laptop_icons_0..9"
+  (the agent takes at most 64 KB a pushed value; 145 apps = 544 KB, sent again only when they change; the phone loads
+  them all only on reconnect). Three PhoneBox shortcuts take a number (PhoneBox appends it as an argument):
+  laptop-open N (--open), laptop-pick N (--pick), phone-app 0|1 (--phone-app: the bridge sends OPEN_APP frame 13 to
+  the phone, which opens Panel settings or MIUI Security; a Custom HTML page can't open phone apps itself). Commands
+  reach the running bridge on the pipe \.\pipe\PhoneBoxBtBridge. The 144 pcapp-* shortcuts are gone.
+- Set up by dev\phone-page.py. Checked on the PC: open (Calculator), pick on / off, phone-app frame sent.
+- Fixed on the way: the first build took the bridge's own `--phone <address>` argument for the new command and quit
+  at start (link down for a minute); the command is `--phone-app` now.
+- Undo: PhoneBox Phone page back to the phoneapps widget (see the section before), delete the three shortcuts.
+
 ## Accounts
 A Google and a Mi account were signed in to enable "Install via USB". Device-owner (full kiosk lock)
 needs zero accounts: sign out of both before `dpm set-device-owner`.

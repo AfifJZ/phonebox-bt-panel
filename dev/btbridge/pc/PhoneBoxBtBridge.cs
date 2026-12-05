@@ -1,6 +1,9 @@
 // PhoneBox BT Bridge, PC side: an RFCOMM server (Winsock AF_BTH + SDP record) that carries the phone's TCP streams
 // to the PhoneBox agent at 127.0.0.1:8766. See ..\PROTOCOL.md. C# 5 (.NET Framework 4 csc), no extra packages.
 // Arguments: --phone AA:BB:CC:DD:EE:FF (only this paired device may connect)  --agent-port 8766
+// Or one command for the running bridge (LaptopApps.cs): --open N | --pick N | --phone-app N | --choose
+// Build: csc /nologo /target:winexe /platform:x64 /optimize+ /r:System.Web.Extensions.dll /r:System.Drawing.dll
+//        /r:System.Windows.Forms.dll /r:Microsoft.CSharp.dll /r:System.Core.dll /out:out\PhoneBoxBtBridge.exe PhoneBoxBtBridge.cs LaptopApps.cs
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -155,7 +158,7 @@ namespace PanelBridge
     /// <summary>One RFCOMM link from the phone and the TCP streams it carries.</summary>
     sealed class Link
     {
-        const int HELLO = 1, OPEN = 2, DATA = 3, CLOSE = 4, PING = 5, PONG = 6, TIME = 7, IDLE = 8, NOTE = 9, APPROVALS = 10, DECIDE = 11, PANEL = 12, MAX_PAYLOAD = 8192;
+        const int HELLO = 1, OPEN = 2, DATA = 3, CLOSE = 4, PING = 5, PONG = 6, TIME = 7, IDLE = 8, NOTE = 9, APPROVALS = 10, DECIDE = 11, PANEL = 12, OPEN_APP = 13, MAX_PAYLOAD = 8192;
         static readonly byte[] HelloPayload = Encoding.ASCII.GetBytes("PBBT1");
 
         readonly Socket _bt;
@@ -290,6 +293,14 @@ namespace PanelBridge
             try { Send(APPROVALS, 0, p, p.Length); return true; } catch (Exception e) { Close("write: " + e.Message); return false; }
         }
 
+        /// <summary>A phone app to open, from the Phone page: UTF-8 JSON {"app": "settings" | "security"}.</summary>
+        public bool SendOpenApp(string json)
+        {
+            if (Closed) return false;
+            byte[] p = Encoding.UTF8.GetBytes(json);
+            try { Send(OPEN_APP, 0, p, p.Length); return true; } catch (Exception e) { Close("write: " + e.Message); return false; }
+        }
+
         /// <summary>PhoneBox settings the phone's Control center shows, as UTF-8 JSON {"rotate": bool}.</summary>
         public bool SendPanel(string json)
         {
@@ -368,10 +379,12 @@ namespace PanelBridge
         static readonly Guid ServiceId = new Guid("7d1f3b2a-5c6e-4f80-9a1b-2c3d4e5f6a70");
         static Link _current;
 
+        [STAThread]
         static void Main(string[] args)
         {
             string dir = AppDomain.CurrentDomain.BaseDirectory;
             Log.Init(dir);
+            if (LaptopApps.Command(args)) return; // a tap on the Phone page, or the chooser window: not the bridge itself
             bool created;
             using (var single = new Mutex(true, "Local\\PhoneBoxBtBridge", out created))
             {
@@ -387,6 +400,7 @@ namespace PanelBridge
                 var idler = new Thread(ReportIdle); idler.IsBackground = true; idler.Start();
                 var watcher = new Thread(WatchPanel); watcher.IsBackground = true; watcher.Start();
                 var cover = new Thread(PushMediaArt); cover.IsBackground = true; cover.Start();
+                LaptopApps.Start(() => _current);
                 while (true)
                 {
                     try { Serve(phone, agentPort); }

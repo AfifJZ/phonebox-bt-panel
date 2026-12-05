@@ -2,6 +2,7 @@
 #   PhoneBoxBtBridge.exe  the Bluetooth bridge (from out\), started at login by the Startup shortcut
 #                         "PhoneBox BT Bridge.lnk", which this script points there (its arguments are kept)
 #   phone-notify.ps1      the Claude Code / Codex hook script (from ..\..\claude-hooks)
+#   Start menu "Panel laptop apps"  PhoneBoxBtBridge.exe --choose (the laptop apps the phone shows)
 # then (re)starts the bridge. PhoneBox's uninstaller removes that folder as well: the bridge only serves PhoneBox.
 # Run it outside the Claude desktop app (its writes to AppData are redirected into its own package), for example
 # from a normal PowerShell window: powershell -ExecutionPolicy Bypass -File deploy.ps1
@@ -28,6 +29,16 @@ try {
 
     Start-Process (Join-Path $dest 'PhoneBoxBtBridge.exe') -ArgumentList $arguments -WorkingDirectory $dest
     Write-Output "deployed to $dest; shortcut -> $($lnk.TargetPath) $arguments"
+
+    # Start menu: "Panel laptop apps", the PC's window to choose the laptop apps the phone shows
+    $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Panel laptop apps.lnk'
+    $choose = $shell.CreateShortcut($menu)
+    $choose.TargetPath = Join-Path $dest 'PhoneBoxBtBridge.exe'
+    $choose.Arguments = '--choose'
+    $choose.WorkingDirectory = $dest
+    $choose.Description = 'Choose the laptop apps shown on the phone panel'
+    $choose.Save()
+    Write-Output "start menu: $menu"
 } finally {
     Stop-Transcript | Out-Null
 }

@@ -224,7 +224,8 @@ Battery saver → PhoneBox → No restrictions, plus Autostart on, for a setting
   `adb shell am start -n panel.btbridge/.MainActivity --ei idle_minutes 5`.
 - PC bridge cost measured: 20 MB private memory, 0 ms CPU over 10 s. Old binaries: out\PhoneBoxBtBridge.v*.exe.bak.
 - Home clock replaced by a Custom HTML clock (dev\clock-tile.html): bold time, date, and a status line
-  "● <PC name> · [battery symbol, % inside] ⚡ · Codex n% · Antigravity n%" (no wrong "Wi-Fi" transport label).
+  "● <PC name> · [battery symbol, % inside] ⚡ · Codex n% · Antigravity n%" (no wrong "Wi-Fi" transport label;
+  quotas dropped later, see Home "Now playing" tile).
   The separate battery tile is gone; GPU tile back in the bottom row. Weather is not on this tile yet (the panel's
   weather fetch fails over Bluetooth). PhoneBox's own clock widget config saved in the scratchpad as a fallback:
   {"id":"clock","type":"clock","x":0,"y":0,"w":6,"h":4,"options":{"status":true,"weather":true}}.
@@ -395,6 +396,11 @@ Battery saver → PhoneBox → No restrictions, plus Autostart on, for a setting
   Undo: `use_control_panel 0` for the classic pull-down.
 - Panel settings 1.24: "Volume" quick tile (VolumeTile.java, res/drawable/ic_tile_volume.xml). MIUI has no volume
   slider in its pull-down; a tap closes it and opens MIUI's own volume slider for the phone's media volume.
+- Later the same day: the Home clock's status line no longer shows AI quotas (they are on the AI quotas page); it
+  keeps PC name, link dot, battery. Clock tile 6 -> 5 columns (`clock-custom` x 0 w 5), its time font
+  `min(50vh,30vw)` so the time keeps its size. Now playing one column wider to the left (`media-custom` x 5 w 7);
+  cover box 80% of the tile's height, centred. Bottom row unchanged. Undo: clock w 6 and `min(50vh,25vw)`, media x 6
+  w 6, cover `height: 100%`, quota line from git history of dev/clock-tile.html.
 
 ## Panel's own Control center (2026-12-05, Panel settings 1.25)
 - MIUI 12.0 won't drop Wi-Fi / Mobile data from its Control center or add a volume slider, so the user chose a copy

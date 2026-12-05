@@ -21,22 +21,20 @@
         android:allowBackup="false"
         android:testOnly="true">
 
-        <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="sensorLandscape" android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
-
-        <!-- a landscape copy of MIUI Settings (an alternative to it); its own icon on PhoneBox's Phone page, a teal gear
-             (MIUI's own Settings keeps its grey one) -->
-        <activity android:name=".SettingsActivity" android:exported="true" android:label="Settings" android:icon="@drawable/ic_settings_app"
+        <!-- the app's one icon on PhoneBox's Phone page: "Settings", in the manner of MIUI's own Settings icon (MIUI's
+             own Settings is left out of that list; the Control center's gear opens it) -->
+        <activity android:name=".MainActivity" android:exported="true" android:label="Settings" android:icon="@drawable/ic_settings_app"
             android:screenOrientation="sensorLandscape" android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- a landscape copy of MIUI Settings (an alternative to it); no icon of its own: opened from the Control center's
+             Settings tile and from Panel settings -->
+        <activity android:name=".SettingsActivity" android:exported="true" android:label="Settings"
+            android:screenOrientation="sensorLandscape" android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
 
         <service android:name=".BridgeService" android:exported="false" />
 

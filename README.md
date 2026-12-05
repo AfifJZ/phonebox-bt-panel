@@ -16,6 +16,8 @@ Bluetooth link to the PC instead of a cable or Wi-Fi.
     `deploy.ps1` installs it with the hook script into `%LOCALAPPDATA%\PhoneBox\bt-bridge` and restarts it.
 - `dev/claude-hooks/phone-notify.ps1` — Claude Code / Codex hook: the agent's message as a card on the phone.
 - `dev/clock-tile.html`, `dev/media-tile.html` — PhoneBox Custom HTML widgets for the Home clock and Now playing.
+- `dev/laptop-apps.py`, `dev/laptop-apps-tile.html` — the Phone page's "Laptop" list: one PhoneBox shortcut per
+  Start-menu app (`python -I dev\laptop-apps.py startapps.json backup.json`, see the script).
 - `dev/restore-finddevice.sh`, `dev/remove-round3.sh` — phone recovery and debloat records.
 - `design/` — screenshots of the panel pages.
 

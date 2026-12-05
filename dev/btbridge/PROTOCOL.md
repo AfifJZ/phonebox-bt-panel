@@ -31,6 +31,7 @@ Payload is at most 8192 bytes.
 | 9    | NOTE  | PC→phone  | 0      | UTF-8 JSON note for the phone's note card: `{source, kind, session, sessionId, text, at}` or `{clear: sessionId}` |
 | 10   | APPROVALS | PC→phone | 0   | UTF-8 JSON `{"agent":true,"now":ms,"items":[...]}` (GET /api/approvals, details cut at 4000 chars) or `{"agent":false}` when PhoneBox does not answer |
 | 11   | DECIDE | phone→PC | 0      | UTF-8 JSON `{"id","decision","value"}`: the phone's answer to a waiting request |
+| 12   | PANEL | both      | 0      | UTF-8 JSON `{"rotate": bool}`: phone→PC sets PhoneBox's page rotation (Control center "Auto swipe"); PC→phone reports it |
 
 - NOTE: the hook script `dev\claude-hooks\phone-notify.ps1` leaves notes on the agent as pushed values
   `phone_note_*`; the PC bridge polls GET /api/push every 2 s, sends them oldest first and deletes each one sent.
@@ -41,6 +42,9 @@ Payload is at most 8192 bytes.
 - DECIDE: the PC accepts it only for an id in its last APPROVALS frame and only allow | deny | always | skip |
   answer (value up to 4000 chars), then posts `POST /api/approvals/{id}?decision=...` to the agent's local port,
   where the agent checks it against the card like any answer from PhoneBox's phone app, and polls again at once.
+- PANEL: the PC reads `display.rotationEnabled` from the agent's settings on link up and after each change and
+  sends it; from the phone it accepts only `{"rotate": bool}`, reads the settings fresh, changes that one value and
+  writes them back (PUT /api/settings on the local port).
 
 - The PC sends TIME right after HELLO and every 6 hours. The phone (device owner) turns automatic time off and
   sets its clock when it is more than 2 s off; it sets an Etc/GMT zone only when the PC's offset differs.

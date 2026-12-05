@@ -39,7 +39,7 @@ public class BridgeService extends Service {
     static final String DEFAULT_PC = "F4:4E:B4:B4:24:58";
     static final int LOCAL_PORT = 8766;
 
-    static final int HELLO = 1, OPEN = 2, DATA = 3, CLOSE = 4, PING = 5, PONG = 6, TIME = 7, IDLE = 8, NOTE = 9, APPROVALS = 10, DECIDE = 11;
+    static final int HELLO = 1, OPEN = 2, DATA = 3, CLOSE = 4, PING = 5, PONG = 6, TIME = 7, IDLE = 8, NOTE = 9, APPROVALS = 10, DECIDE = 11, PANEL = 12;
     static final byte[] HELLO_PAYLOAD = {'P', 'B', 'B', 'T', '1'};
     static final int MAX_PAYLOAD = 8192;
     static final long PING_EVERY_MS = 4000, DEAD_AFTER_MS = 12000;
@@ -352,6 +352,11 @@ public class BridgeService extends Service {
                         case APPROVALS: {
                             // PhoneBox's pending permission / question cards as UTF-8 JSON (PC bridge, GET /api/approvals)
                             ApprovalCard.onApprovals(ctx, new String(buf, 0, len, java.nio.charset.StandardCharsets.UTF_8));
+                            break;
+                        }
+                        case PANEL: {
+                            // PhoneBox settings the Control center shows, as UTF-8 JSON {"rotate": bool} (PC bridge)
+                            ControlCenter.onPanel(new String(buf, 0, len, java.nio.charset.StandardCharsets.UTF_8));
                             break;
                         }
                         case TIME: {

@@ -423,6 +423,23 @@ Battery saver → PhoneBox → No restrictions, plus Autostart on, for a setting
 - Undo: remove the component from `enabled_accessibility_services` (and the service from the manifest, or BridgeService
   adds it back).
 
+## Phone | Laptop page, Auto swipe and USB debugging tiles (2026-12-05, Panel settings 1.26)
+- Control center, third row: "Auto swipe" (PhoneBox's own page rotation through all pages, `display.rotationEnabled`,
+  every `rotationSec` 15 s; the phone sends PANEL frame 12, the PC bridge changes that one setting and reports it
+  back) and "USB debugging" (device owner `adb_enabled`; for when MIUI turns it off by itself). PC bridge redeployed.
+- Panel settings' app icon is now "Settings" with a grey MIUI-like gear (ic_settings_app.xml). The landscape Settings
+  has no icon of its own any more (Control center Settings tile, Panel settings > Settings).
+- MIUI's own Settings could not be taken off the app list: its entry is com.android.settings/.MainSettings, and
+  Android refuses (`pm disable`: "Shell cannot change component state"; device owner has no such call). Hiding the
+  whole Settings app would break the gear and every MIUI page, so it stays listed.
+- PhoneBox Phone page: "Apps (this device)" titled Phone (x 0 w 4, double tap to open), a thin line (Custom HTML, x 4
+  w 1), "Laptop" (Custom HTML, x 5 w 7): 144 Start-menu apps as PhoneBox shortcuts `pcapp-*` (cmd
+  `shell:AppsFolder\<AppID>`, a path as it is), letter chips to filter. Made by dev\laptop-apps.py; the Shortcuts page
+  keeps only the 17 other shortcuts. Skipped: documents, links, x86 / reset / skinned variants, Office telemetry and
+  language tools, PhoneBox itself. Launch checked with Calculator.
+- Undo: remove `pcapp-*` shortcuts, the Shortcuts widget's `ids`, and put back
+  {"id":"phoneapps","type":"phoneapps","x":0,"y":0,"w":12,"h":6,"options":{"title":"Phone settings (only Settings opens)","confirm":true}}.
+
 ## Accounts
 A Google and a Mi account were signed in to enable "Install via USB". Device-owner (full kiosk lock)
 needs zero accounts: sign out of both before `dpm set-device-owner`.

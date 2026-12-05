@@ -33,6 +33,7 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.function.DoubleConsumer;
 
@@ -42,7 +43,8 @@ import java.util.function.DoubleConsumer;
  * brightness one. A swipe down on the right half of the top edge opens it (MIUI's own pull-down keeps the left half for
  * notifications); a tap beside it or a swipe up closes it. Right: Bluetooth and Flashlight, brightness with Auto, volume
  * with Mute. Left: Lock orientation, Mute, Reading mode, Dark mode, Lock, Screenshot, Battery saver, Settings (the
- * panel's own landscape Settings). A small gear at the top right opens the official MIUI Settings.
+ * panel's own landscape Settings), Auto swipe (PhoneBox's page rotation, set on the PC through the bridge), USB
+ * debugging. A small gear at the top right opens the official MIUI Settings.
  * An accessibility service only to draw above the status bar and catch the swipe; it reads nothing on screen.
  */
 public class ControlCenter extends AccessibilityService {
@@ -58,8 +60,12 @@ public class ControlCenter extends AccessibilityService {
     private boolean torchOn;
     private String torchId;
     private long confirmBtOffUntil;
+    /** PhoneBox's page rotation as the PC last reported it (PANEL frame): 1 on, 0 off, -1 not known yet. */
+    static volatile int autoSwipe = -1;
+    private static volatile ControlCenter running;
 
     @Override protected void onServiceConnected() {
+        running = this;
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         try {
             CameraManager cm = (CameraManager) getSystemService(CAMERA_SERVICE);
@@ -83,7 +89,15 @@ public class ControlCenter extends AccessibilityService {
         if (panel != null) close(false);
     }
 
-    @Override public void onDestroy() { removeStrip(); if (panel != null) close(false); super.onDestroy(); }
+    @Override public void onDestroy() { running = null; removeStrip(); if (panel != null) close(false); super.onDestroy(); }
+
+    /** A PANEL frame from the PC bridge (any thread): {"rotate": bool}, PhoneBox's page rotation. */
+    static void onPanel(String json) {
+        try { autoSwipe = new org.json.JSONObject(json).optBoolean("rotate", false) ? 1 : 0; }
+        catch (Exception e) { Log.w(BridgeService.TAG, "panel frame: " + e.getMessage()); return; }
+        ControlCenter cc = running;
+        if (cc != null) cc.main.post(cc::refresh);
+    }
 
     /** The torch's state, from the camera service (a named class: d8 in build-tools 34 crashes on anonymous ones). */
     static final class TorchWatch extends CameraManager.TorchCallback {
@@ -124,7 +138,7 @@ public class ControlCenter extends AccessibilityService {
     // ------------------------------------------------------------------ the panel
 
     private TileView btTile, torchTile;
-    private SmallTile rotation, mute, reading, dark, saver;
+    private SmallTile rotation, mute, reading, dark, saver, swipe, usb;
     private Slider brightness, volume;
     private SmallButton auto, speaker;
 
@@ -177,12 +191,14 @@ public class ControlCenter extends AccessibilityService {
         SmallTile shot = new SmallTile(this, "cc_screenshot", "Screenshot", v -> { close(false); main.postDelayed(() -> performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT), 450); });
         saver = new SmallTile(this, "cc_battery", "Battery saver", v -> toggleSaver());
         SmallTile settings = new SmallTile(this, "cc_settings", "Settings", v -> { close(false); startActivity(new Intent(this, SettingsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); });
-        SmallTile[][] rows = {{rotation, mute, reading, dark}, {lock, shot, saver, settings}};
+        swipe = new SmallTile(this, "cc_swipe", "Auto swipe", v -> toggleAutoSwipe());
+        usb = new SmallTile(this, "cc_usb", "USB debugging", v -> toggleUsbDebugging());
+        SmallTile[][] rows = {{rotation, mute, reading, dark}, {lock, shot, saver, settings}, {swipe, usb}};
         for (SmallTile[] r : rows) {
             LinearLayout row = new LinearLayout(this);
             for (SmallTile t : r) row.addView(t, new LinearLayout.LayoutParams(dp(82), LinearLayout.LayoutParams.WRAP_CONTENT));
             LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            rl.bottomMargin = dp(16);
+            rl.bottomMargin = dp(10);
             grid.addView(row, rl);
         }
         content.addView(grid, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
@@ -273,6 +289,8 @@ public class ControlCenter extends AccessibilityService {
         reading.setOn(Settings.System.getInt(getContentResolver(), "screen_paper_mode_enabled", 0) == 1);
         dark.setOn(((UiModeManager) getSystemService(UI_MODE_SERVICE)).getNightMode() == UiModeManager.MODE_NIGHT_YES);
         saver.setOn(((PowerManager) getSystemService(POWER_SERVICE)).isPowerSaveMode());
+        swipe.setOn(autoSwipe == 1);
+        usb.setOn(Settings.Global.getInt(getContentResolver(), Settings.Global.ADB_ENABLED, 0) == 1);
     }
 
     // ------------------------------------------------------------------ actions
@@ -357,6 +375,26 @@ public class ControlCenter extends AccessibilityService {
             if (((PowerManager) getSystemService(POWER_SERVICE)).isPowerSaveMode() == on) { close(false); openSettings(new Intent(Intent.ACTION_POWER_USAGE_SUMMARY)); }
             else refresh();
         }, 600);
+    }
+
+    /** PhoneBox's page rotation through all its pages: the PC bridge changes the agent's setting and reports back. */
+    private void toggleAutoSwipe() {
+        boolean on = autoSwipe != 1;
+        String json = "{\"rotate\":" + on + "}";
+        if (!BridgeService.sendToPc(BridgeService.PANEL, json.getBytes(java.nio.charset.StandardCharsets.UTF_8))) {
+            Toast.makeText(this, "PC not connected", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        autoSwipe = on ? 1 : 0; // shown at once; the PC's report follows
+        refresh();
+    }
+
+    /** USB debugging on or off (device owner); MIUI sometimes turns it off by itself, which this brings back. */
+    private void toggleUsbDebugging() {
+        boolean on = Settings.Global.getInt(getContentResolver(), Settings.Global.ADB_ENABLED, 0) == 1;
+        try { ((DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE)).setGlobalSetting(Lockdown.admin(this), Settings.Global.ADB_ENABLED, on ? "0" : "1"); }
+        catch (Exception e) { openSettings(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)); return; }
+        refreshSoon();
     }
 
     private void lockScreen() {

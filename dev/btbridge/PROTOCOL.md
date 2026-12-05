@@ -34,6 +34,7 @@ Payload is at most 8192 bytes.
 | 12   | PANEL | both      | 0      | UTF-8 JSON `{"rotate": bool}`: phone→PC sets PhoneBox's page rotation (Control center "Auto swipe"); PC→phone reports it |
 | 13   | OPEN_APP | PC→phone | 0    | UTF-8 JSON `{"app": "settings" \| "security"}`: a tap on PhoneBox's Phone page; the phone opens that app (nothing else) |
 | 14   | CARD_SOON | PC→phone | 0   | none: a permission / question card is on its way; the phone covers the screen until the card (APPROVALS) is drawn, at most 3 s |
+| 15   | OPEN_WEB | phone→PC | new id | ASCII `host:443`: like OPEN, but the PC connects to that internet host, only api.open-meteo.com or air-quality-api.open-meteo.com |
 
 - NOTE: the hook script `dev\claude-hooks\phone-notify.ps1` leaves notes on the agent as pushed values
   `phone_note_*`; the PC bridge polls GET /api/push every 2 s, sends them oldest first and deletes each one sent.
@@ -57,6 +58,11 @@ Payload is at most 8192 bytes.
 - The PC sends TIME right after HELLO and every 6 hours. The phone (device owner) turns automatic time off and
   sets its clock when it is more than 2 s off; it sets an Etc/GMT zone only when the PC's offset differs.
 
+- OPEN_WEB: the phone has no internet, so its weather (PhoneBox fetches Open-Meteo itself; the agent's fallback proxy
+  is allowed over USB only) goes through the phone's HTTPS proxy on 127.0.0.1:8899 (the system proxy, set by the
+  device owner, localhost excluded). It takes only `CONNECT <allowed host>:443` and opens an OPEN_WEB stream; the PC
+  checks the same two hosts, connects off its read loop (DATA that arrives meanwhile waits), and carries the bytes.
+  TLS stays end to end between PhoneBox and Open-Meteo.
 - After connecting, each side sends HELLO; a side that gets anything else first drops the link.
 - Each side sends PING every 4 s. No frame of any kind for 12 s means the link is dead: close it and every stream.
 - Stream ids are chosen by the phone, counting up from 1 per link.

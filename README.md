@@ -7,7 +7,8 @@ Bluetooth link to the PC instead of a cable or Wi-Fi.
 - `changes.md` — everything changed on the phone and the PC, with undo commands. Start here.
 - `dev/btbridge/` — the Bluetooth bridge (`PROTOCOL.md`):
   - `phone/` — "Panel settings" Android app (package `panel.btbridge`): RFCOMM link, lockdown, camera band, idle and
-    offline clock, agent note cards, agent-coloured approval cards; MIUI-style settings screens (Panel settings, and
+    offline clock, agent note cards, agent-coloured approval cards, the weather's way out (an HTTPS proxy for
+    Open-Meteo only, over the link); MIUI-style settings screens (Panel settings, and
     a landscape "Settings"); its own MIUI-style Control center (swipe down on the right of the top edge). Build:
     `phone\build.ps1` (needs a JDK and `dev\android-sdk` with build-tools 34 and platform 29; the SDK is not in git). `phone\btbridge.keystore` signs the app: the
     device-owner app can only be updated with this same key, so keep it.

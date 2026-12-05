@@ -39,7 +39,7 @@ public class BridgeService extends Service {
     static final String DEFAULT_PC = "F4:4E:B4:B4:24:58";
     static final int LOCAL_PORT = 8766;
 
-    static final int HELLO = 1, OPEN = 2, DATA = 3, CLOSE = 4, PING = 5, PONG = 6, TIME = 7, IDLE = 8, NOTE = 9, APPROVALS = 10, DECIDE = 11, PANEL = 12, OPEN_APP = 13, CARD_SOON = 14;
+    static final int HELLO = 1, OPEN = 2, DATA = 3, CLOSE = 4, PING = 5, PONG = 6, TIME = 7, IDLE = 8, NOTE = 9, APPROVALS = 10, DECIDE = 11, PANEL = 12, OPEN_APP = 13, CARD_SOON = 14, OPEN_WEB = 15;
     static final byte[] HELLO_PAYLOAD = {'P', 'B', 'B', 'T', '1'};
     static final int MAX_PAYLOAD = 8192;
     static final long PING_EVERY_MS = 4000, DEAD_AFTER_MS = 12000;
@@ -49,7 +49,7 @@ public class BridgeService extends Service {
     static volatile int openStreams = 0;
 
     private volatile boolean running;
-    private ServerSocket server;
+    private ServerSocket server, webServer;
     private volatile Link link;
     /** The link of the running service, for senders outside it (the approval card). */
     private static volatile Link current;
@@ -62,13 +62,15 @@ public class BridgeService extends Service {
         startForeground(1, notification("Starting"));
         running = true;
         new Thread(() -> linkLoop(), "bt-link").start();
-        new Thread(() -> acceptLoop(), "tcp-accept").start();
+        new Thread(() -> acceptLoop(false), "tcp-accept").start();
+        new Thread(() -> acceptLoop(true), "web-accept").start(); // the weather's way out (WebTunnel)
         new Thread(() -> lockdownLoop(), "lockdown").start();
         cameraBand = new CameraBand(this);
         cameraBand.start();
         IdleClock.start(this);
         IdleClock.onLinkDown(this); // no link yet: the clock shows if none comes within 20 s
         enableControlCenter(this);
+        WebTunnel.applyProxy(this);
     }
 
     /** The black band over the camera strip (see CameraBand); re-checked by the lockdown loop every 5 s. */
@@ -100,6 +102,7 @@ public class BridgeService extends Service {
     @Override public void onDestroy() {
         running = false;
         try { if (server != null) server.close(); } catch (IOException ignored) { }
+        try { if (webServer != null) webServer.close(); } catch (IOException ignored) { }
         Link l = link;
         if (l != null) l.close("service stopped");
         if (cameraBand != null) cameraBand.stop();
@@ -231,20 +234,25 @@ public class BridgeService extends Service {
 
     // ------------------------------------------------------------------ local TCP side
 
-    private void acceptLoop() {
+    /** 127.0.0.1:8766 for PhoneBox (to the agent), or with web 127.0.0.1:8899, the weather's proxy (WebTunnel). */
+    private void acceptLoop(boolean web) {
+        int port = web ? WebTunnel.PORT : LOCAL_PORT;
         while (running) {
+            ServerSocket s = null;
             try {
-                server = new ServerSocket();
-                server.setReuseAddress(true);
-                server.bind(new java.net.InetSocketAddress(InetAddress.getByName("127.0.0.1"), LOCAL_PORT), 16);
+                s = new ServerSocket();
+                if (web) webServer = s; else server = s;
+                s.setReuseAddress(true);
+                s.bind(new java.net.InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 16);
                 while (running) {
-                    final Socket client = server.accept();
-                    new Thread(() -> serve(client), "tcp-client").start();
+                    final Socket client = s.accept();
+                    new Thread(() -> { if (web) serveWeb(client); else serve(client); }, web ? "web-client" : "tcp-client").start();
                 }
             } catch (IOException e) {
                 if (!running) return;
-                setStatus("Local port " + LOCAL_PORT + " busy: " + e.getMessage());
-                try { if (server != null) server.close(); } catch (IOException ignored) { }
+                if (!web) setStatus("Local port " + port + " busy: " + e.getMessage());
+                else Log.w(TAG, "web proxy port " + port + ": " + e.getMessage());
+                try { if (s != null) s.close(); } catch (IOException ignored) { }
                 sleep(3000);
             }
         }
@@ -254,7 +262,20 @@ public class BridgeService extends Service {
         Link l = awaitLink(3000);
         if (l == null) { closeQuietly(client); return; }
         try { client.setTcpNoDelay(true); } catch (IOException ignored) { }
-        l.carry(client);
+        l.carry(client, OPEN, null);
+    }
+
+    /** One proxy client: an allowed CONNECT goes to the PC bridge as an OPEN_WEB stream, anything else is refused. */
+    private void serveWeb(Socket client) {
+        try {
+            String target = WebTunnel.readTarget(client);
+            if (target == null) { closeQuietly(client); return; }
+            Link l = awaitLink(3000);
+            if (l == null) { WebTunnel.reply(client, "502 Bad Gateway"); closeQuietly(client); return; }
+            client.setTcpNoDelay(true);
+            WebTunnel.reply(client, "200 Connection established"); // the TLS hello waits in the socket until carried
+            l.carry(client, OPEN_WEB, target.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+        } catch (IOException e) { closeQuietly(client); }
     }
 
     // ------------------------------------------------------------------ one RFCOMM link and its streams
@@ -308,12 +329,13 @@ public class BridgeService extends Service {
             }
         }
 
-        void carry(final Socket client) {
+        /** One local connection as a stream: OPEN (to the agent) or OPEN_WEB with "host:port" (WebTunnel). */
+        void carry(final Socket client, int openType, byte[] openPayload) {
             final int id = nextId.getAndIncrement();
             streams.put(id, client);
             openStreams = streams.size();
             try {
-                send(OPEN, id, null, 0);
+                send(openType, id, openPayload, openPayload == null ? 0 : openPayload.length);
                 InputStream cin = client.getInputStream();
                 byte[] buf = new byte[MAX_PAYLOAD];
                 int n;

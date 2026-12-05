@@ -161,7 +161,7 @@ namespace PanelBridge
     /// <summary>One RFCOMM link from the phone and the TCP streams it carries.</summary>
     sealed class Link
     {
-        const int HELLO = 1, OPEN = 2, DATA = 3, CLOSE = 4, PING = 5, PONG = 6, TIME = 7, IDLE = 8, NOTE = 9, APPROVALS = 10, DECIDE = 11, PANEL = 12, OPEN_APP = 13, CARD_SOON = 14, MAX_PAYLOAD = 8192;
+        const int HELLO = 1, OPEN = 2, DATA = 3, CLOSE = 4, PING = 5, PONG = 6, TIME = 7, IDLE = 8, NOTE = 9, APPROVALS = 10, DECIDE = 11, PANEL = 12, OPEN_APP = 13, CARD_SOON = 14, OPEN_WEB = 15, MAX_PAYLOAD = 8192;
         static readonly byte[] HelloPayload = Encoding.ASCII.GetBytes("PBBT1");
 
         readonly Socket _bt;
@@ -169,6 +169,13 @@ namespace PanelBridge
         readonly int _agentPort;
         readonly string _who;
         readonly ConcurrentDictionary<int, Socket> _streams = new ConcurrentDictionary<int, Socket>();
+        /// <summary>
+        /// The hosts the phone may reach through OPEN_WEB: its weather (Open-Meteo). The phone has no internet, and
+        /// PhoneBox's own fallback through the agent is allowed over USB only. The phone checks the same list.
+        /// </summary>
+        static readonly HashSet<string> WebHosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "api.open-meteo.com", "air-quality-api.open-meteo.com" };
+        /// <summary>OPEN_WEB streams still connecting: what the phone sends meanwhile (its TLS hello) waits here.</summary>
+        readonly ConcurrentDictionary<int, List<byte[]>> _connecting = new ConcurrentDictionary<int, List<byte[]>>();
         readonly object _writeLock = new object();
         int _lastHeard = Environment.TickCount;
         int _closed;
@@ -199,15 +206,25 @@ namespace PanelBridge
                     switch (type)
                     {
                         case OPEN: Open(stream); break;
+                        case OPEN_WEB: OpenWeb(stream, Encoding.ASCII.GetString(buf, 0, len)); break;
                         case DATA:
                             {
                                 Socket s;
-                                if (!_streams.TryGetValue(stream, out s)) { Send(CLOSE, stream, null, 0); break; }
+                                List<byte[]> waiting;
+                                if (_streams.TryGetValue(stream, out s)) { }
+                                else if (_connecting.TryGetValue(stream, out waiting))
+                                {
+                                    lock (waiting)
+                                    {
+                                        if (!_streams.TryGetValue(stream, out s)) { var copy = new byte[len]; Buffer.BlockCopy(buf, 0, copy, 0, len); waiting.Add(copy); break; }
+                                    }
+                                }
+                                else { Send(CLOSE, stream, null, 0); break; }
                                 try { s.Send(buf, 0, len, SocketFlags.None); }
                                 catch (Exception) { Drop(stream, true); }
                                 break;
                             }
-                        case CLOSE: Drop(stream, false); break;
+                        case CLOSE: { List<byte[]> gone; _connecting.TryRemove(stream, out gone); Drop(stream, false); break; }
                         case PING: Send(PONG, 0, null, 0); break;
                         case DECIDE:
                             {
@@ -247,6 +264,45 @@ namespace PanelBridge
             }
             _streams[id] = tcp;
             var t = new Thread(() => Pump(id, tcp)); t.IsBackground = true; t.Start();
+        }
+
+        /// <summary>
+        /// An OPEN_WEB stream: the phone's HTTPS proxy (its weather) wants "host:443". Only WebHosts on port 443; the TLS
+        /// inside stays between PhoneBox and that host. Connected off the read loop, so a slow connect stalls no other stream.
+        /// </summary>
+        void OpenWeb(int id, string target)
+        {
+            int colon = target.LastIndexOf(':');
+            string host = colon > 0 ? target.Substring(0, colon) : "";
+            if (!WebHosts.Contains(host) || target.Substring(colon + 1) != "443") { Log.Write("web stream refused: " + target); Send(CLOSE, id, null, 0); return; }
+            var waiting = new List<byte[]>();
+            _connecting[id] = waiting;
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                Socket tcp = null;
+                try
+                {
+                    tcp = new Socket(SocketType.Stream, ProtocolType.Tcp); // dual mode: IPv4 or IPv6, whichever the name gives
+                    tcp.NoDelay = true;
+                    tcp.Connect(host, 443);
+                    lock (waiting)
+                    {
+                        if (Closed || !_connecting.ContainsKey(id)) { tcp.Close(); return; } // the phone gave up meanwhile
+                        foreach (var b in waiting) tcp.Send(b);
+                        _streams[id] = tcp;
+                        List<byte[]> done;
+                        _connecting.TryRemove(id, out done);
+                    }
+                    var t = new Thread(() => Pump(id, tcp)); t.IsBackground = true; t.Start();
+                }
+                catch (Exception e)
+                {
+                    Log.Write("web stream to " + host + ": " + e.Message);
+                    if (tcp != null) { try { tcp.Close(); } catch { } }
+                    List<byte[]> gone;
+                    if (_connecting.TryRemove(id, out gone)) { try { Send(CLOSE, id, null, 0); } catch { } }
+                }
+            });
         }
 
         void Pump(int id, Socket tcp)

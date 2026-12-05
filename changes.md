@@ -608,6 +608,26 @@ Battery saver → PhoneBox → No restrictions, plus Autostart on, for a setting
   ~/.claude/settings.json unchanged (PhoneBox's own hook install rewrites the file, keeping settings.json.phonebox.bak).
   Not tested on a second laptop.
 
+## Weather over Bluetooth, Music page without its clock (2026-12-05, Panel settings 1.32)
+- "Weather unavailable": PhoneBox fetches the forecast from Open-Meteo on the phone itself, which has no internet, and
+  its fallback through the agent (/api/proxy) is allowed over USB only, not over LAN (the bridge's port 8766).
+- Checked first over the cable: a test HTTPS proxy on the PC (adb reverse) set as the phone's proxy got PhoneBox's
+  CONNECT api.open-meteo.com:443 and the forecast showed, although the phone has no network at all. Without an
+  exclusion list PhoneBox's own link (127.0.0.1:8766) went through the proxy too. Test undone (the global proxy cleared
+  with `settings put global http_proxy :0`).
+- Panel settings 1.32 (WebTunnel.java): an HTTPS proxy on 127.0.0.1:8899, the phone's system proxy (device owner,
+  setRecommendedGlobalProxy, exclusions localhost and 127.0.0.1). It takes only CONNECT api.open-meteo.com:443 /
+  air-quality-api.open-meteo.com:443 (anything else: 403) and carries it over the link as an OPEN_WEB stream (frame
+  15); the PC bridge checks the same two hosts and connects. TLS stays between PhoneBox and Open-Meteo.
+- Tested: from the phone `CONNECT api.open-meteo.com:443` -> 200, `CONNECT www.google.com:443` -> 403; a forced fetch
+  (latitude nudged by 0.0000001 and put back) made the bridge connect to Open-Meteo and the 7-day forecast showed;
+  the panel's own link stayed direct.
+- Undo: `adb shell settings put global http_proxy :0` (clears the system proxy; Panel settings sets it again at its next
+  start unless the WebTunnel.applyProxy call is taken out).
+- Music page: the clock widget removed at the user's request; the 7-day forecast now fills the right column (x 8 y 0
+  w 4 h 6). Undo: {"id":"clock","type":"clock","x":8,"y":0,"w":4,"h":2,"options":{"status":false,"weather":false}}
+  and the forecast back to y 2 h 4. dev\setup\panel-profile.json exported again.
+
 ## Accounts
 A Google and a Mi account were signed in to enable "Install via USB". Device-owner (full kiosk lock)
 needs zero accounts: sign out of both before `dpm set-device-owner`.

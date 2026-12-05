@@ -1,5 +1,5 @@
 {
-  "about": "Redmi 9C panel profile for setup-laptop.ps1: sections of PhoneBox 0.10.11\u0027s settings, exported 2026-12-05 19:20",
+  "about": "Redmi 9C panel profile for setup-laptop.ps1: sections of PhoneBox 0.10.11\u0027s settings, exported 2026-12-05 22:01",
   "pages": [
     {
       "id": "home",
@@ -197,24 +197,12 @@
           "h": 6
         },
         {
-          "id": "clock",
-          "type": "clock",
-          "x": 8,
-          "y": 0,
-          "w": 4,
-          "h": 2,
-          "options": {
-            "status": false,
-            "weather": false
-          }
-        },
-        {
           "id": "forecast",
           "type": "forecast",
           "x": 8,
-          "y": 2,
+          "y": 0,
           "w": 4,
-          "h": 4,
+          "h": 6,
           "options": {
             "mode": "daily"
           }

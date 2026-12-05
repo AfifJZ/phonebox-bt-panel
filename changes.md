@@ -493,6 +493,17 @@ Battery saver → PhoneBox → No restrictions, plus Autostart on, for a setting
   {"idx":[index],"i":[icon]}. The cover works for any player that gives Windows one (PhoneBox /api/art); one that
   gives none keeps the note.
 
+## Application page, icons by letter in Choose (2026-12-05)
+- PhoneBox page "Phone" renamed "Application" (title only; id still phone).
+- Choose mode has letter chips (All, A..Z, #). Picking a letter runs the new shortcut laptop-icons L (bridge
+  --icons L): the bridge pushes that letter's icons as "laptop_icons_pick" (one value under 60 KB; letter S: 15 icons,
+  54 KB) for 3 minutes or until Done (laptop-icons 0). The page keeps icons it got while open, so "All" shows those.
+  Every Choose / letter also makes the bridge read the Start menu again, so a newly installed app is listed (with its
+  icon) at once; otherwise it is read every 10 minutes.
+- Choose moved next to the "Laptop" title: a tap at the page's top right corner reaches PhoneBox's own connection
+  button (it showed "Saved. Connecting…" and once the "Wi-Fi connection" dialog; the address stays 127.0.0.1, the
+  Bluetooth bridge).
+
 ## Accounts
 A Google and a Mi account were signed in to enable "Install via USB". Device-owner (full kiosk lock)
 needs zero accounts: sign out of both before `dpm set-device-owner`.

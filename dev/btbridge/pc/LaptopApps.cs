@@ -3,6 +3,8 @@
 //   PhoneBoxBtBridge.exe --open N    opens laptop app N (its index in the pushed list)
 //   PhoneBoxBtBridge.exe --pick N    shows or hides laptop app N on the phone (the phone's edit mode)
 //   PhoneBoxBtBridge.exe --phone-app N  opens phone app N (0 Settings, 1 Security) through the running bridge's link
+//   PhoneBoxBtBridge.exe --icons L   the phone's Choose mode shows letter L (1 A .. 26 Z, 27 others; 0 done): the
+//                                    icons of that letter's apps are pushed as "laptop_icons_pick" for 3 minutes
 //   PhoneBoxBtBridge.exe --choose    a window on the PC to choose the apps (Start menu: "Panel laptop apps")
 // PhoneBox passes N as the last argument (a shortcut whose value has a range). The running bridge keeps the list in
 // laptop-apps.json, the chosen apps (their AppIDs) in laptop-chosen.json, both next to the exe, and pushes
@@ -39,6 +41,8 @@ namespace PanelBridge
         const string PipeName = "PhoneBoxBtBridge";
         const int IconPx = 48, ChunkChars = 60000, IconBudget = 150000;
         static readonly AutoResetEvent Reload = new AutoResetEvent(false);
+        static volatile int _pickLetter; // the letter the phone's Choose mode shows (LetterCode), 0 none
+        static DateTime _pickUntil;
         // Start menu entries that are not apps to open: documents, links, tools of other apps, duplicate variants
         static readonly HashSet<string> Skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
             "Git FAQs (Frequently Asked Questions)", "What is new in the latest version", "User Guide",
@@ -60,12 +64,13 @@ namespace PanelBridge
             if (args.Length == 0) return false;
             string cmd = args[0];
             if (cmd == "--choose") { Choose(); return true; }
-            if (cmd != "--open" && cmd != "--pick" && cmd != "--phone-app") return false;
+            if (cmd != "--open" && cmd != "--pick" && cmd != "--phone-app" && cmd != "--icons") return false;
             int n;
             if (args.Length < 2 || !int.TryParse(args[args.Length - 1], out n) || n < 0) { Log.Write(cmd + ": no number"); return true; }
             try
             {
                 if (cmd == "--phone-app") { if (n <= 1) Send("phone " + n); return true; }
+                if (cmd == "--icons") { if (n <= 27) Send("icons " + n); return true; }
                 var apps = ReadList();
                 if (n >= apps.Count) { Log.Write(cmd + " " + n + ": no such app"); return true; }
                 var app = apps[n];
@@ -123,7 +128,13 @@ namespace PanelBridge
                         pipe.WaitForConnection();
                         string line;
                         using (var reader = new StreamReader(pipe, Encoding.UTF8)) line = (reader.ReadLine() ?? "").Trim();
+                        int letter;
                         if (line == "reload") Reload.Set();
+                        else if (line.StartsWith("icons ") && int.TryParse(line.Substring(6), out letter) && letter >= 0 && letter <= 27)
+                        {
+                            _pickLetter = letter; _pickUntil = DateTime.UtcNow.AddMinutes(3);
+                            Reload.Set();
+                        }
                         else if (line == "phone 0" || line == "phone 1")
                         {
                             var l = link();
@@ -178,6 +189,20 @@ namespace PanelBridge
                         idx.Add(i); part.Add(icon); size += icon.Length + 8; total += icon.Length;
                     }
                     flush();
+                    // Choose mode on the phone: the icons of the letter it shows, for a while (one value, under 60 KB)
+                    int pick = _pickLetter;
+                    if (pick > 0 && DateTime.UtcNow < _pickUntil)
+                    {
+                        var pIdx = new List<int>(); var pIcons = new List<string>(); int pSize = 0;
+                        for (int i = 0; i < apps.Count; i++)
+                        {
+                            if (LetterCode(apps[i].Name) != pick) continue;
+                            string icon = icons[apps[i].Id];
+                            if (string.IsNullOrEmpty(icon) || pSize + icon.Length + 8 > ChunkChars) continue;
+                            pIdx.Add(i); pIcons.Add(icon); pSize += icon.Length + 8;
+                        }
+                        values["laptop_icons_pick"] = json.Serialize(new Dictionary<string, object> { { "letter", pick }, { "idx", pIdx }, { "i", pIcons } });
+                    }
                     values["laptop_apps"] = json.Serialize(new Dictionary<string, object> {
                         { "apps", apps.Select(a => a.Name).ToList() },
                         { "shown", shownIdx },
@@ -207,7 +232,10 @@ namespace PanelBridge
                     lastError = null;
                 }
                 catch (Exception e) { if (e.Message != lastError) { Log.Write("laptop apps: " + e.Message); lastError = e.Message; } }
-                Reload.WaitOne(lastError == null ? 10 * 60 * 1000 : 30 * 1000);
+                int wait = lastError == null ? 10 * 60 * 1000 : 30 * 1000;
+                if (_pickLetter > 0) wait = Math.Max(1000, Math.Min(wait, (int)(_pickUntil - DateTime.UtcNow).TotalMilliseconds + 500));
+                Reload.WaitOne(wait);
+                if (_pickLetter > 0 && DateTime.UtcNow >= _pickUntil) _pickLetter = 0; // Choose mode left open: its icons go
             }
         }
 
@@ -234,6 +262,13 @@ namespace PanelBridge
             var counts = found.GroupBy(a => a.Name).ToDictionary(g => g.Key, g => g.Count());
             foreach (var a in found) if (counts[a.Name] > 1 && a.Id.Contains("._crx_")) a.Name += " (web)";
             return found.OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(a => a.Id, StringComparer.Ordinal).ToList();
+        }
+
+        /// <summary>An app's letter for the phone's Choose mode: 1 A .. 26 Z, 27 anything else.</summary>
+        public static int LetterCode(string name)
+        {
+            char c = name.Length > 0 ? char.ToUpperInvariant(name[0]) : '#';
+            return c >= 'A' && c <= 'Z' ? c - 'A' + 1 : 27;
         }
 
         static List<LaptopApp> ReadList()

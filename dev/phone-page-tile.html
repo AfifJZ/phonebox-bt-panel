@@ -2,7 +2,8 @@
      Security) inside a line that turns under it; "Laptop" fills the rest, round it: the PC's apps chosen to show, with
      their own icons. Data: pushed values from the PC bridge (LaptopApps.cs): "laptop_apps" {apps:[name], shown:[index],
      chunks:K} and "laptop_icons_0".."K-1" {idx:[index], i:[PNG data URL]}: icons of the shown apps only (the others
-     get a letter in Choose mode). Taps run PhoneBox shortcuts with a number:
+     get a letter until their letter is picked). Choose mode has letter chips: picking one runs laptop-icons L and the
+     PC pushes that letter's icons as "laptop_icons_pick" {letter, idx, i}; they are kept here while the page is open. Taps run PhoneBox shortcuts with a number:
      laptop-open N, laptop-pick N (edit mode: show / hide), phone-app 0|1 (the PC bridge sends it back to the phone,
      which opens it: this sandbox can't open phone apps itself). -->
 <style>
@@ -16,11 +17,18 @@
   h2 { font-size: 3.6vh; letter-spacing: .16em; color: #2dd4bf; font-weight: 700; text-transform: uppercase; }
   .phone h2 { margin-bottom: 2.4vh; }
   .lhead { display: flex; align-items: center; gap: 1.6vw; height: 6vh; margin-bottom: 1.6vh; }
-  .lhead .count { font-size: 3vh; color: #9fb0b6; flex: 1; }
+  .lhead .count { font-size: 3vh; color: #9fb0b6; }
+  /* Choose sits next to the title, away from the top right corner: PhoneBox keeps a connection button there */
   .lhead button { border: 0; border-radius: 3vh; padding: 1.1vh 2vw; background: #ffffff14; color: #e6eef0;
                   font: 600 3vh system-ui, sans-serif; display: flex; align-items: center; gap: .8vw; }
   .lhead button.on { background: #2dd4bf; color: #0b1416; }
   .lhead button svg { width: 3.4vh; height: 3.4vh; fill: currentColor; }
+  .letters { display: none; gap: .8vw; overflow-x: auto; scrollbar-width: none; margin: 0 0 1.6vh; }
+  .letters::-webkit-scrollbar { display: none; }
+  .edit .letters { display: flex; }
+  .letters button { flex: none; min-width: 6vh; height: 6vh; padding: 0 1.3vh; border: 0; border-radius: 3vh;
+                    background: #ffffff10; color: #cfd8dc; font: 600 3vh system-ui, sans-serif; }
+  .letters button.on { background: #2dd4bf; color: #0b1416; }
   .tile { display: inline-flex; flex-direction: column; align-items: center; vertical-align: top; width: 8.3vw; height: 17.5vh;
           padding-top: 1vh; border-radius: 2.6vh; position: relative; }
   .tile:active, .tile.go { background: #2dd4bf2e; }
@@ -60,6 +68,7 @@
   <div class="lhead"><h2>Laptop</h2><span class="count" id="count"></span>
     <button id="edit"><svg viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75z"/></svg><span id="editText">Choose</span></button>
   </div>
+  <div class="letters" id="letters"></div>
   <div id="apps"></div>
 </div>
 <div class="toast" id="toast"></div>
@@ -67,11 +76,27 @@
   var COLORS = ['#2563eb', '#0d9488', '#7c3aed', '#db2777', '#ea580c', '#16a34a', '#0891b2', '#ca8a04', '#dc2626', '#4f46e5'];
   var TICK = '<svg viewBox="0 0 24 24"><path d="M9 16.2l-4.2-4.2-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg>';
   var $ = function (id) { return document.getElementById(id); };
-  var names = [], shown = [], icons = [], editing = false, lastState = 0, sig = '';
+  var names = [], shown = [], icons = [], editing = false, lastState = 0, sig = '', pick = 0, namesSig = '';
+  function code(n) { var c = n.charAt(0).toUpperCase(); return c >= 'A' && c <= 'Z' ? c.charCodeAt(0) - 64 : 27; }
+  function chips() {
+    var box = $('letters'), seen = {}, codes = [];
+    names.forEach(function (n) { var c = code(n); if (!seen[c]) { seen[c] = 1; codes.push(c); } });
+    codes.sort(function (a, b) { return a - b; });
+    box.innerHTML = '';
+    [0].concat(codes).forEach(function (c) {
+      var b = document.createElement('button');
+      b.textContent = c === 0 ? 'All' : c === 27 ? '#' : String.fromCharCode(64 + c);
+      b.className = c === pick ? 'on' : '';
+      b.onclick = function () { choose(c); };
+      box.appendChild(b);
+    });
+  }
+  // a letter in Choose mode: only its apps, and the PC sends their icons (0: all apps, icons of those already here)
+  function choose(c) { pick = c; if (c) phonebox.run('laptop-icons', c); chips(); render(); $('wrap').scrollTop = 0; }
   function color(n) { var h = 0; for (var i = 0; i < n.length; i++) h = (h * 31 + n.charCodeAt(i)) >>> 0; return COLORS[h % COLORS.length]; }
 
   function render() {
-    var box = $('apps'), list = editing ? names.map(function (_, i) { return i; }) : shown.slice();
+    var box = $('apps'), list = editing ? names.map(function (_, i) { return i; }).filter(function (i) { return !pick || code(names[i]) === pick; }) : shown.slice();
     $('wrap').className = 'wrap' + (editing ? ' edit' : '');
     $('edit').className = editing ? 'on' : '';
     $('editText').textContent = editing ? 'Done' : 'Choose';
@@ -118,20 +143,29 @@
       phonebox.run('phone-app', n); flash($(p[0])); toast('Opening ' + p[1]);
     };
   });
-  $('edit').onclick = function () { editing = !editing; render(); $('wrap').scrollTop = 0; };
+  $('edit').onclick = function () {
+    editing = !editing;
+    if (editing) { var first = names.length ? code(names[0]) : 0; choose(first); }
+    else { pick = 0; phonebox.run('laptop-icons', 0); render(); $('wrap').scrollTop = 0; }
+  };
 
   phonebox.on('state', function () { lastState = Date.now(); });
   phonebox.on('push', function (items) {
     var la = items && items.laptop_apps && items.laptop_apps.data;
     if (!la || !la.apps) return;
-    var ic = [];
-    for (var k = 0; k < (la.chunks || 0); k++) {
-      var c = items['laptop_icons_' + k] && items['laptop_icons_' + k].data;
-      if (c && c.i && c.idx) for (var j = 0; j < c.i.length; j++) ic[c.idx[j]] = c.i[j];
-    }
-    var next = JSON.stringify([la.apps, la.shown, la.chunks]) + ic.filter(Boolean).length;
+    var ns = JSON.stringify(la.apps);
+    if (ns !== namesSig) { namesSig = ns; icons = []; } // another list: its indexes mean other apps
+    var parts = [];
+    for (var k = 0; k < (la.chunks || 0); k++) parts.push(items['laptop_icons_' + k]);
+    parts.push(items.laptop_icons_pick);
+    parts.forEach(function (p) {
+      var c = p && p.data;
+      if (c && c.i && c.idx) for (var j = 0; j < c.i.length; j++) icons[c.idx[j]] = c.i[j];
+    });
+    var next = JSON.stringify([la.apps, la.shown, la.chunks]) + icons.filter(Boolean).length;
     if (next === sig) return; // nothing new for this page: keep the screen (and its scroll) as it is
-    sig = next; names = la.apps; shown = (la.shown || []).slice(); icons = ic;
+    sig = next; names = la.apps; shown = (la.shown || []).slice();
+    if (editing) chips();
     render();
   });
   render();

@@ -4,6 +4,7 @@ Shortcuts it needs (PhoneBox appends the number a tap sends as the last argument
   laptop-open  PhoneBoxBtBridge.exe --open N      opens laptop app N
   laptop-pick  PhoneBoxBtBridge.exe --pick N      shows / hides laptop app N on the phone
   phone-app    PhoneBoxBtBridge.exe --phone-app N  0 the panel's Settings, 1 MIUI Security (sent back to the phone)
+  laptop-icons PhoneBoxBtBridge.exe --icons L     Choose mode: the icons of letter L's apps (1 A .. 26 Z, 27 others; 0 done)
 The per-app shortcuts "pcapp-*" of the first Laptop list go; the Shortcuts page keeps showing only the others.
 
 Usage: python -I phone-page.py <backup.json>
@@ -14,7 +15,7 @@ API = 'http://127.0.0.1:8765/api/settings'
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXE = os.path.join(os.environ['LOCALAPPDATA'], 'PhoneBox', 'bt-bridge', 'PhoneBoxBtBridge.exe')
 OWN = {'laptop-open': ('Open laptop app', '--open', 999), 'laptop-pick': ('Show / hide laptop app', '--pick', 999),
-       'phone-app': ('Open phone app', '--phone-app', 1)}
+       'phone-app': ('Open phone app', '--phone-app', 1), 'laptop-icons': ('Laptop icons for choosing', '--icons', 27)}
 
 s = json.load(urllib.request.urlopen(API))
 json.dump(s, open(sys.argv[1], 'w', encoding='utf-8'), ensure_ascii=False)  # backup of the settings before

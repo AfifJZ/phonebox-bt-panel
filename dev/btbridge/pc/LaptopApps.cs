@@ -4,7 +4,8 @@
 //   PhoneBoxBtBridge.exe --pick N    shows or hides laptop app N on the phone (the phone's edit mode)
 //   PhoneBoxBtBridge.exe --phone-app N  opens phone app N (0 Settings, 1 Security) through the running bridge's link
 //   PhoneBoxBtBridge.exe --icons L   the phone's Choose mode shows letter L (1 A .. 26 Z, 27 others; 0 done): the
-//                                    icons of that letter's apps are pushed as "laptop_icons_pick" for 3 minutes
+//                                    icons of that letter's apps are pushed as "laptop_icons_pick" (and "_pick2")
+//                                    for 3 minutes; the phone asks for every letter in turn while choosing
 //   PhoneBoxBtBridge.exe --notif N   the Notifications page: 0 clears all, N removes notification N (NotifHistory.cs)
 //   PhoneBoxBtBridge.exe --choose    a window on the PC to choose the apps (Start menu: "Panel laptop apps")
 // PhoneBox passes N as the last argument (a shortcut whose value has a range). The running bridge keeps the list in
@@ -193,19 +194,22 @@ namespace PanelBridge
                         idx.Add(i); part.Add(icon); size += icon.Length + 8; total += icon.Length;
                     }
                     flush();
-                    // Choose mode on the phone: the icons of the letter it shows, for a while (one value, under 60 KB)
+                    // Choose mode on the phone: the icons of the letter it asks for, for a while (two values of under 60 KB)
                     int pick = _pickLetter;
                     if (pick > 0 && DateTime.UtcNow < _pickUntil)
                     {
-                        var pIdx = new List<int>(); var pIcons = new List<string>(); int pSize = 0;
-                        for (int i = 0; i < apps.Count; i++)
+                        var pIdx = new[] { new List<int>(), new List<int>() }; var pIcons = new[] { new List<string>(), new List<string>() };
+                        int half = 0, pSize = 0;
+                        for (int i = 0; i < apps.Count && half < 2; i++)
                         {
                             if (LetterCode(apps[i].Name) != pick) continue;
                             string icon = icons[apps[i].Id];
-                            if (string.IsNullOrEmpty(icon) || pSize + icon.Length + 8 > ChunkChars) continue;
-                            pIdx.Add(i); pIcons.Add(icon); pSize += icon.Length + 8;
+                            if (string.IsNullOrEmpty(icon)) continue;
+                            if (pSize + icon.Length + 8 > ChunkChars) { if (++half > 1) break; pSize = 0; }
+                            pIdx[half].Add(i); pIcons[half].Add(icon); pSize += icon.Length + 8;
                         }
-                        values["laptop_icons_pick"] = json.Serialize(new Dictionary<string, object> { { "letter", pick }, { "idx", pIdx }, { "i", pIcons } });
+                        values["laptop_icons_pick"] = json.Serialize(new Dictionary<string, object> { { "letter", pick }, { "idx", pIdx[0] }, { "i", pIcons[0] } });
+                        if (pIdx[1].Count > 0) values["laptop_icons_pick2"] = json.Serialize(new Dictionary<string, object> { { "letter", pick }, { "idx", pIdx[1] }, { "i", pIcons[1] } });
                     }
                     values["laptop_apps"] = json.Serialize(new Dictionary<string, object> {
                         { "apps", apps.Select(a => a.Name).ToList() },

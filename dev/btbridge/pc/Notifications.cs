@@ -8,9 +8,7 @@
 // phone (Claude, Codex: the agent hooks' note cards) are left alone, so nothing comes twice.
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Threading;
 using Windows.Foundation;
 using Windows.UI.Notifications;
@@ -29,7 +27,6 @@ namespace PanelBridge
 
         static void Run(Func<Link> link)
         {
-            UndoQuietHours();
             var json = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = 4 * 1024 * 1024 };
             var seen = new HashSet<uint>();
             Link forLink = null;
@@ -102,33 +99,6 @@ namespace PanelBridge
             }
             if (op.Status != AsyncStatus.Completed) throw op.ErrorCode ?? new Exception("Windows: " + op.Status);
             return op.GetResults();
-        }
-
-        // Bridge builds of 2026-12-05 12:43-13:00 turned the shell's quiet hours (WNF_SHEL_QUIETHOURS_ACTIVE_PROFILE_CHANGED)
-        // on while linked, which this Windows build ignores for banners; the user wants no Windows setting changed, so it
-        // went. This puts it back off once, if such a build left it on (its file dnd-by-bridge next to the exe).
-        const ulong QuietHours = 0x0D83063EA3BF1C75;
-        [DllImport("ntdll.dll")] static extern int NtUpdateWnfStateData(ref ulong name, byte[] buffer, int length, IntPtr type, IntPtr scope, uint matchingStamp, int checkStamp);
-        [DllImport("ntdll.dll")] static extern int NtQueryWnfStateData(ref ulong name, IntPtr type, IntPtr scope, out uint stamp, byte[] buffer, ref int size);
-
-        static void UndoQuietHours()
-        {
-            string mark = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "dnd-by-bridge");
-            if (!File.Exists(mark)) return;
-            try
-            {
-                ulong name = QuietHours; uint stamp; byte[] b = new byte[16]; int size = b.Length;
-                int profile = NtQueryWnfStateData(ref name, IntPtr.Zero, IntPtr.Zero, out stamp, b, ref size) == 0 && size >= 4 ? BitConverter.ToInt32(b, 0) : -1;
-                if (profile == 1 || profile == 2)
-                {
-                    byte[] off = BitConverter.GetBytes(0);
-                    name = QuietHours;
-                    NtUpdateWnfStateData(ref name, off, off.Length, IntPtr.Zero, IntPtr.Zero, 0, 0);
-                }
-                File.Delete(mark);
-                Log.Write("quiet hours back off (an earlier build had turned them on)");
-            }
-            catch (Exception e) { Log.Write("quiet hours: " + e.Message); }
         }
     }
 }

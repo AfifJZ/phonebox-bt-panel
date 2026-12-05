@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- the Volume quick tile's speaker (white; the tile tints it) -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp"
-    android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#FFFFFFFF" android:pathData="M4,9h4l5,-4v14l-5,-4H4zM16,8.5a5,5 0,0 1,0 7l-1.4,-1.4a3,3 0,0 0,0 -4.2zM18.5,6a8.5,8.5 0,0 1,0 12l-1.4,-1.4a6.5,6.5 0,0 0,0 -9.2z" />
-</vector>

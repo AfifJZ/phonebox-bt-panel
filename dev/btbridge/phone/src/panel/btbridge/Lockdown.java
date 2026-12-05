@@ -69,8 +69,6 @@ final class Lockdown {
         DevicePolicyManager dpm = (DevicePolicyManager) c.getSystemService(Context.DEVICE_POLICY_SERVICE);
         ComponentName a = admin(c);
         StringBuilder problems = new StringBuilder();
-        // no lock task: an empty list ends the lock left by older versions
-        try { dpm.setLockTaskPackages(a, new String[0]); } catch (Exception e) { problems.append(" lockTaskPackages:").append(e.getMessage()); }
         try {
             IntentFilter home = new IntentFilter(Intent.ACTION_MAIN);
             home.addCategory(Intent.CATEGORY_HOME);
@@ -94,12 +92,11 @@ final class Lockdown {
         return result;
     }
 
-    /** Removes every policy this app set (lock task ends because PhoneBox leaves the allowlist). */
+    /** Removes every policy this app set. */
     static String release(Context c, boolean removeOwner) {
         if (!isOwner(c)) return "not device owner";
         DevicePolicyManager dpm = (DevicePolicyManager) c.getSystemService(Context.DEVICE_POLICY_SERVICE);
         ComponentName a = admin(c);
-        try { dpm.setLockTaskPackages(a, new String[0]); } catch (Exception ignored) { }
         try { dpm.clearPackagePersistentPreferredActivities(a, PHONEBOX); } catch (Exception ignored) { }
         try { dpm.setKeyguardDisabled(a, false); } catch (Exception ignored) { }
         try { dpm.setStatusBarDisabled(a, false); } catch (Exception ignored) { }

@@ -176,16 +176,15 @@ public class BridgeService extends Service {
 
     /**
      * Turns on the panel's Control center (an accessibility service; this app may write the enabled list with
-     * WRITE_SECURE_SETTINGS). The edge gestures removed in 1.15 (PanelGestures) leave the list.
+     * WRITE_SECURE_SETTINGS).
      */
     private static void enableControlCenter(Context c) {
         try {
-            String gone = "panel.btbridge/panel.btbridge.PanelGestures";
             String list = Settings.Secure.getString(c.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
             StringBuilder keep = new StringBuilder();
             boolean has = false;
             if (list != null) for (String s : list.split(":")) {
-                if (s.isEmpty() || s.equals(gone)) continue;
+                if (s.isEmpty()) continue;
                 if (s.equals(ControlCenter.COMPONENT)) has = true;
                 keep.append(keep.length() > 0 ? ":" : "").append(s);
             }

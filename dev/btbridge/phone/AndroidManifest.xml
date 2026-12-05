@@ -38,13 +38,6 @@
 
         <service android:name=".BridgeService" android:exported="false" />
 
-        <!-- "Volume" tile for MIUI's Control center: opens MIUI's own volume slider -->
-        <service android:name=".VolumeTile" android:exported="true" android:label="Volume" android:icon="@drawable/ic_tile_volume"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
-            <intent-filter>
-                <action android:name="android.service.quicksettings.action.QS_TILE" />
-            </intent-filter>
-        </service>
         <!-- the panel's Control center (MIUI's, without Wi-Fi / Mobile data, with a volume slider): an accessibility
              service only to draw above the status bar; enabled by BridgeService (WRITE_SECURE_SETTINGS) -->
         <service android:name=".ControlCenter" android:exported="true" android:label="Control center"
@@ -55,8 +48,6 @@
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/control_center" />
         </service>
 
-        <activity android:name=".VolumeTile$Show" android:exported="false" android:excludeFromRecents="true" android:noHistory="true"
-            android:taskAffinity="" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <receiver
             android:name=".AdminReceiver"

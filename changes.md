@@ -516,6 +516,20 @@ Battery saver → PhoneBox → No restrictions, plus Autostart on, for a setting
   Shortcut notif-clear N (--notif N): 0 clears all, N removes one.
 - Checked: a test toast and a WhatsApp message listed with icons; removing one through notif-clear worked.
 
+## All icons in Choose, clean-up (2026-12-05, Panel settings 1.30)
+- Choose showed icons only for "A": it asked the PC for the first letter only. Now, while Choose is open, the page
+  asks for every letter in turn (about one a second, a tapped letter first) and keeps the icons; it puts arriving icons
+  on the tiles in place instead of drawing the list again (a tap in progress stays). The PC still holds one letter at a
+  time: "laptop_icons_pick", and "laptop_icons_pick2" when a letter is over 60 KB (W: 18 icons, 58 + 17 KB). New apps:
+  every Choose / letter reads the Start menu again, so they are listed with their icons.
+- Clean-up: no method or class was left uncalled (checked by scanning every declaration; the remaining ones are
+  Android callbacks). Removed as features gone: the MIUI "Volume" quick tile (VolumeTile, ic_tile_volume; MIUI's own
+  Control center can't be reached since the panel's replaced it; also taken out of sysui_qs_tiles), the
+  PanelGestures accessibility-list migration, the lock task leftovers, the one-time quiet hours undo in the PC bridge
+  (it ran), dev\annotate-screen.ps1 (early design canvas) and pc\pair-phone.ps1 (PC-started pairing never worked).
+- Phone app caches cleared (`pm trim-caches`); no stale PhoneBox copy in the Claude app's LocalCache.
+- Smoke test after: Control center opens / closes, phone-app opens Settings, Notifications page lists with icons.
+
 ## Accounts
 A Google and a Mi account were signed in to enable "Install via USB". Device-owner (full kiosk lock)
 needs zero accounts: sign out of both before `dpm set-device-owner`.

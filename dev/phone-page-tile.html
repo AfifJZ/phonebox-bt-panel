@@ -2,8 +2,10 @@
      Security) inside a line that turns under it; "Laptop" fills the rest, round it: the PC's apps chosen to show, with
      their own icons. Data: pushed values from the PC bridge (LaptopApps.cs): "laptop_apps" {apps:[name], shown:[index],
      chunks:K} and "laptop_icons_0".."K-1" {idx:[index], i:[PNG data URL]}: icons of the shown apps only (the others
-     get a letter until their letter is picked). Choose mode has letter chips: picking one runs laptop-icons L and the
-     PC pushes that letter's icons as "laptop_icons_pick" {letter, idx, i}; they are kept here while the page is open. Taps run PhoneBox shortcuts with a number:
+     get a letter until theirs come). In Choose mode the page asks the PC for every letter's icons in turn
+     (laptop-icons L, about one letter a second; a tapped letter first) and keeps them while it is open: the PC pushes
+     one letter at a time as "laptop_icons_pick" (+ "laptop_icons_pick2" for a long letter) {letter, idx, i}, as all
+     icons at once (some 500 KB) stopped every pushed value reaching the phone. Taps run PhoneBox shortcuts with a number:
      laptop-open N, laptop-pick N (edit mode: show / hide), phone-app 0|1 (the PC bridge sends it back to the phone,
      which opens it: this sandbox can't open phone apps itself). -->
 <style>
@@ -76,25 +78,51 @@
   var COLORS = ['#2563eb', '#0d9488', '#7c3aed', '#db2777', '#ea580c', '#16a34a', '#0891b2', '#ca8a04', '#dc2626', '#4f46e5'];
   var TICK = '<svg viewBox="0 0 24 24"><path d="M9 16.2l-4.2-4.2-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg>';
   var $ = function (id) { return document.getElementById(id); };
-  var names = [], shown = [], icons = [], editing = false, lastState = 0, sig = '', pick = 0, namesSig = '';
+  var names = [], shown = [], icons = [], editing = false, lastState = 0, sig = '', namesSig = '', pick = 0;
+  // Choose mode loads every letter's icons in turn (the PC holds one letter at a time); a tapped letter goes first
+  var load = { queue: [], waiting: 0, timer: 0, done: {} };
+
   function code(n) { var c = n.charAt(0).toUpperCase(); return c >= 'A' && c <= 'Z' ? c.charCodeAt(0) - 64 : 27; }
+  function codes() {
+    var seen = {}, out = [];
+    names.forEach(function (n) { var c = code(n); if (!seen[c]) { seen[c] = 1; out.push(c); } });
+    return out.sort(function (a, b) { return a - b; });
+  }
+  function color(n) { var h = 0; for (var i = 0; i < n.length; i++) h = (h * 31 + n.charCodeAt(i)) >>> 0; return COLORS[h % COLORS.length]; }
+
+  function nextLetter() {
+    clearTimeout(load.timer); load.timer = 0; load.waiting = 0;
+    if (!editing) return;
+    while (load.queue.length && load.done[load.queue[0]]) load.queue.shift();
+    if (!load.queue.length) return;
+    load.waiting = load.queue.shift();
+    phonebox.run('laptop-icons', load.waiting);
+    load.timer = setTimeout(nextLetter, 4000); // no answer: the next letter anyway
+  }
+  function startLoading(first) {
+    load.queue = codes().filter(function (c) { return !load.done[c]; });
+    if (first) load.queue = [first].concat(load.queue.filter(function (c) { return c !== first; }));
+    nextLetter();
+  }
+
   function chips() {
-    var box = $('letters'), seen = {}, codes = [];
-    names.forEach(function (n) { var c = code(n); if (!seen[c]) { seen[c] = 1; codes.push(c); } });
-    codes.sort(function (a, b) { return a - b; });
+    var box = $('letters');
     box.innerHTML = '';
-    [0].concat(codes).forEach(function (c) {
+    [0].concat(codes()).forEach(function (c) {
       var b = document.createElement('button');
       b.textContent = c === 0 ? 'All' : c === 27 ? '#' : String.fromCharCode(64 + c);
       b.className = c === pick ? 'on' : '';
-      b.onclick = function () { choose(c); };
+      b.onclick = function () { pick = c; chips(); render(); $('wrap').scrollTop = 0; if (c && !load.done[c] && load.waiting !== c) startLoading(c); };
       box.appendChild(b);
     });
   }
-  // a letter in Choose mode: only its apps, and the PC sends their icons (0: all apps, icons of those already here)
-  function choose(c) { pick = c; if (c) phonebox.run('laptop-icons', c); chips(); render(); $('wrap').scrollTop = 0; }
-  function color(n) { var h = 0; for (var i = 0; i < n.length; i++) h = (h * 31 + n.charCodeAt(i)) >>> 0; return COLORS[h % COLORS.length]; }
 
+  function picture(i) {
+    var pic;
+    if (icons[i]) { pic = document.createElement('img'); pic.src = icons[i]; pic.alt = ''; }
+    else { pic = document.createElement('div'); pic.className = 'badge'; pic.style.background = color(names[i]); pic.textContent = names[i].charAt(0).toUpperCase(); }
+    return pic;
+  }
   function render() {
     var box = $('apps'), list = editing ? names.map(function (_, i) { return i; }).filter(function (i) { return !pick || code(names[i]) === pick; }) : shown.slice();
     $('wrap').className = 'wrap' + (editing ? ' edit' : '');
@@ -107,14 +135,19 @@
     list.forEach(function (i) {
       var t = document.createElement('div'), on = shown.indexOf(i) >= 0;
       t.className = 'tile ' + (on ? 'on' : 'off');
-      var pic;
-      if (icons[i]) { pic = document.createElement('img'); pic.src = icons[i]; pic.alt = ''; }
-      else { pic = document.createElement('div'); pic.className = 'badge'; pic.style.background = color(names[i]); pic.textContent = names[i].charAt(0).toUpperCase(); }
+      t.dataset.i = i;
       var nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = names[i];
       var tick = document.createElement('div'); tick.className = 'tick'; tick.innerHTML = TICK;
-      t.appendChild(pic); t.appendChild(nm); t.appendChild(tick);
+      t.appendChild(picture(i)); t.appendChild(nm); t.appendChild(tick);
       t.onclick = function () { tap(i, t); };
       box.appendChild(t);
+    });
+  }
+  // icons that came in: put in place on the tiles there, without drawing the list again (a tap in progress stays)
+  function fillIcons() {
+    Array.prototype.forEach.call($('apps').children, function (t) {
+      var i = +t.dataset.i;
+      if (t.dataset.i !== undefined && icons[i] && t.firstChild && t.firstChild.tagName !== 'IMG') t.replaceChild(picture(i), t.firstChild);
     });
   }
 
@@ -145,8 +178,10 @@
   });
   $('edit').onclick = function () {
     editing = !editing;
-    if (editing) { var first = names.length ? code(names[0]) : 0; choose(first); }
-    else { pick = 0; phonebox.run('laptop-icons', 0); render(); $('wrap').scrollTop = 0; }
+    pick = 0;
+    if (editing) { chips(); render(); startLoading(0); }
+    else { clearTimeout(load.timer); load.timer = 0; load.waiting = 0; phonebox.run('laptop-icons', 0); render(); }
+    $('wrap').scrollTop = 0;
   };
 
   phonebox.on('state', function () { lastState = Date.now(); });
@@ -154,19 +189,21 @@
     var la = items && items.laptop_apps && items.laptop_apps.data;
     if (!la || !la.apps) return;
     var ns = JSON.stringify(la.apps);
-    if (ns !== namesSig) { namesSig = ns; icons = []; } // another list: its indexes mean other apps
+    if (ns !== namesSig) { namesSig = ns; icons = []; load.done = {}; } // another list: its indexes mean other apps
+    var before = icons.filter(Boolean).length, arrived = 0;
     var parts = [];
     for (var k = 0; k < (la.chunks || 0); k++) parts.push(items['laptop_icons_' + k]);
-    parts.push(items.laptop_icons_pick);
+    parts.push(items.laptop_icons_pick, items.laptop_icons_pick2);
     parts.forEach(function (p) {
       var c = p && p.data;
-      if (c && c.i && c.idx) for (var j = 0; j < c.i.length; j++) icons[c.idx[j]] = c.i[j];
+      if (!c || !c.i || !c.idx) return;
+      for (var j = 0; j < c.i.length; j++) icons[c.idx[j]] = c.i[j];
+      if (c.letter) { load.done[c.letter] = true; if (c.letter === load.waiting) arrived = c.letter; }
     });
-    var next = JSON.stringify([la.apps, la.shown, la.chunks]) + icons.filter(Boolean).length;
-    if (next === sig) return; // nothing new for this page: keep the screen (and its scroll) as it is
-    sig = next; names = la.apps; shown = (la.shown || []).slice();
-    if (editing) chips();
-    render();
+    if (arrived) { clearTimeout(load.timer); load.timer = setTimeout(nextLetter, 300); }
+    var next = JSON.stringify([la.apps, la.shown, la.chunks]);
+    if (next !== sig) { sig = next; names = la.apps; shown = (la.shown || []).slice(); if (editing) chips(); render(); }
+    else if (icons.filter(Boolean).length !== before) fillIcons();
   });
   render();
 </script>

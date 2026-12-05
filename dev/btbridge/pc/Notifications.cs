@@ -1,9 +1,10 @@
 // Windows notifications on the phone panel while the phone is linked: every 1.5 s the bridge reads the toasts in
 // Windows' notification centre (UserNotificationListener; Windows answers "Allowed" for this desktop app), sends each
-// new one to the phone as a note card (NOTE frame, source "windows": the app's name and own icon, the toast's text),
-// then removes it from the notification centre, which also ends its banner on the desktop early. No Windows setting is
-// changed (the user's choice): the banner itself can't be stopped from here, only cut short. When the link is down
-// nothing is read or removed: the laptop's notifications are as usual. Toasts of apps whose news already reaches the
+// new one to the phone as a note card (NOTE frame, source "windows": the app's name and own icon, the toast's text).
+// It only reads: nothing on the laptop is changed or removed (the user's choice), so the laptop shows its
+// notifications as always; the panel is for when the screen is busy, e.g. a full-screen game, where Windows' own
+// "when playing a game" Do not disturb rule (if the user has it on) keeps the banners back. When the link is down
+// nothing is read. Toasts of apps whose news already reaches the
 // phone (Claude, Codex: the agent hooks' note cards) are left alone, so nothing comes twice.
 using System;
 using System.Collections.Generic;
@@ -73,9 +74,7 @@ namespace PanelBridge
                                 { "session", "" }, { "sessionId", "win:" + (aumid.Length > 0 ? aumid : app) }, { "text", text },
                                 { "at", n.CreationTime.ToUnixTimeMilliseconds() } };
                             if (icon != null) note["icon"] = icon;
-                            if (!l.SendNote(json.Serialize(note))) continue;
-                            Log.Write("windows notification sent to the phone: " + app); // never its text
-                            try { listener.RemoveNotification(n.Id); } catch (Exception) { } // on the panel now: off the desktop
+                            if (l.SendNote(json.Serialize(note))) Log.Write("windows notification sent to the phone: " + app); // never its text
                         }
                         seen.IntersectWith(toasts.Select(n => n.Id)); // the ids Windows still holds: keeps the set small
                     }

@@ -467,9 +467,11 @@ Battery saver → PhoneBox → No restrictions, plus Autostart on, for a setting
 - Windows notifications on the panel while the phone is linked (PC bridge pc\Notifications.cs, phone 1.29): the
   bridge reads new toasts every 1.5 s (UserNotificationListener: Windows answers "Allowed" to this desktop app) and
   sends each as a note card: app name, the app's own icon, the text, blue, "Laptop" tag; a newer one from the same app
-  replaces the older. It then removes the toast from Windows' notification centre, which ends its desktop banner after
-  about a second. Left out: Claude and ChatGPT/Codex toasts (their hooks' cards already come). Link down: nothing is
-  read or removed, the laptop's notifications are as usual.
+  replaces the older. Read only: nothing on the laptop is changed or removed (the user wants the desktop and its
+  settings left alone; a build that removed forwarded toasts, ending their banners after about a second, was undone).
+  Meant for gaming: in a full-screen game Windows' own "when playing a game" Do not disturb rule (the user's setting)
+  holds the banners back, and they come to the panel. Left out: Claude and ChatGPT/Codex toasts (their hooks' cards
+  already come). Link down: nothing is read.
 - Hiding the desktop banner completely was tried and dropped: the shell's quiet hours (WNF state, what Do not disturb
   used to be) were set on while linked, but this Windows build (26300) still showed banners (user's A/B test: both
   popped up). The only other way is changing each app's banner setting in the registry; the user does not want

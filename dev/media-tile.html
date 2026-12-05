@@ -1,0 +1,119 @@
+<!-- PhoneBox Custom HTML widget: "Now playing" for the Home page, replacing PhoneBox's own media tile.
+     - The cover fits its box whole (object-fit: contain: full width when wide, full height when tall), never cropped
+       or stretched; a blurred copy of it fills the rest. The cover comes from the PC bridge as the pushed value
+       "media_art" ({id, src: JPEG data URL}), as this sandbox can't load the agent's image address.
+     - The source is shortened to the app: "Brave._crx_agimnaknmldooml.UserData" reads "Brave".
+     - Controls press media keys on the PC through PhoneBox shortcuts media-prev / media-playpause / media-next /
+       media-voldown / media-volup (builtin:keys); a tap on the volume bar presses volume keys towards that level. -->
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; }
+  body { display: flex; gap: 3.5vw; padding: 5vh 3vw; color: #e6eef0; font-family: system-ui, sans-serif; overflow: hidden;
+         -webkit-user-select: none; user-select: none; }
+  .art { flex: 0 0 auto; height: 100%; aspect-ratio: 1 / 1; border-radius: 4vh; overflow: hidden; position: relative; background: #0e1a1d; }
+  .art .bg { position: absolute; inset: -12%; background-size: cover; background-position: center; filter: blur(16px) brightness(.4); }
+  .art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .art .note { position: absolute; inset: 0; display: grid; place-items: center; }
+  [hidden] { display: none !important; }
+  .art .note svg { width: 38%; height: 38%; fill: #2dd4bf66; }
+  .info { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 1.6vh; }
+  .src { font-size: 4.6vh; letter-spacing: .14em; color: #2dd4bf; font-weight: 700; text-transform: uppercase;
+         white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .title { font-size: 8vh; font-weight: 700; line-height: 1.15; display: -webkit-box; -webkit-line-clamp: 2;
+           -webkit-box-orient: vertical; overflow: hidden; }
+  .artist { font-size: 5.4vh; color: #9fb0b6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar { height: 1.3vh; border-radius: 1vh; background: #ffffff22; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: #e6eef0; border-radius: 1vh; }
+  .times { display: flex; justify-content: space-between; font-size: 4vh; color: #9fb0b6; font-variant-numeric: tabular-nums; margin-top: -0.6vh; }
+  .row { display: flex; align-items: center; gap: 2.4vw; }
+  button { background: none; border: 0; padding: 0; display: grid; place-items: center; color: #e6eef0; }
+  button svg { width: 8vh; height: 8vh; fill: currentColor; }
+  button.pp { width: 14vh; height: 14vh; border-radius: 50%; background: #f1f5f7; color: #0b1416; }
+  button.pp svg { width: 7vh; height: 7vh; }
+  button:active { transform: scale(.92); }
+  .vol { display: flex; align-items: center; gap: 1.4vw; }
+  .vol svg { width: 6vh; height: 6vh; fill: #9fb0b6; flex: 0 0 auto; }
+  .vol .track { flex: 1; padding: 2.4vh 0; }
+  .vol .bar { height: 1.6vh; }
+  .vol .bar i { background: #2dd4bf; }
+  .vol span { font-size: 4.4vh; color: #9fb0b6; min-width: 3ch; text-align: right; font-variant-numeric: tabular-nums; }
+</style>
+<div class="art"><div class="bg" id="bg"></div><img id="img" alt="" hidden>
+  <div class="note" id="note"><svg viewBox="0 0 24 24"><path d="M12 3v10.6A4 4 0 1 0 14 17V7h4V3z"/></svg></div></div>
+<div class="info">
+  <div class="src" id="src">Media</div>
+  <div class="title" id="title">Nothing playing</div>
+  <div class="artist" id="artist"></div>
+  <div class="bar" id="pos"><i id="posFill"></i></div>
+  <div class="times"><span id="t0">0:00</span><span id="t1">0:00</span></div>
+  <div class="row">
+    <button id="prev" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
+    <button id="pp" class="pp" aria-label="Play or pause"><svg viewBox="0 0 24 24"><path id="ppIcon" d="M7 4v16l13-8z"/></svg></button>
+    <button id="next" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
+  </div>
+  <div class="vol">
+      <svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4zM16 8.5a5 5 0 0 1 0 7l-1.4-1.4a3 3 0 0 0 0-4.2zM18.5 6a8.5 8.5 0 0 1 0 12l-1.4-1.4a6.5 6.5 0 0 0 0-9.2z"/></svg>
+      <div class="track" id="volTrack"><div class="bar"><i id="volFill"></i></div></div>
+      <span id="volText"></span>
+  </div>
+</div>
+<script>
+  var PLAY = 'M7 4v16l13-8z', PAUSE = 'M6 4h4v16H6zM14 4h4v16h-4z';
+  var media = null, audio = null, recv = 0, art = null;
+  var $ = function (id) { return document.getElementById(id); };
+
+  // "Brave._crx_agimnaknmldooml.UserData" -> "Brave"; "Spotify.exe" -> "Spotify";
+  // "Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic" -> "Media Player"
+  var KNOWN = { chrome: 'Chrome', msedge: 'Edge', brave: 'Brave', firefox: 'Firefox', opera: 'Opera', spotify: 'Spotify',
+    spotifymusic: 'Spotify', vlc: 'VLC', zunemusic: 'Media Player', zunevideo: 'Films & TV', foobar2000: 'foobar2000',
+    musicbee: 'MusicBee', itunes: 'iTunes', applemusic: 'Apple Music', winamp: 'Winamp', discord: 'Discord' };
+  var PUBLISHERS = { microsoft: 1, spotifyab: 1, appleinc: 1, '22094synapticsinc': 1 };
+  function shortApp(a) {
+    if (!a) return 'Media';
+    var s = String(a).split('!')[0].split(/[\\\/]/).pop().replace(/\.exe$/i, '');
+    var parts = s.split('.').map(function (p) { return p.split('_')[0]; }).filter(function (p) { return p; });
+    var pick = parts.length > 1 && PUBLISHERS[parts[0].toLowerCase()] ? parts[1] : parts[0] || s;
+    var k = pick.toLowerCase();
+    return KNOWN[k] || pick.charAt(0).toUpperCase() + pick.slice(1);
+  }
+  function fmt(ms) { var s = Math.max(0, Math.floor(ms / 1000)); var m = Math.floor(s / 60); s %= 60;
+    return (m >= 60 ? Math.floor(m / 60) + ':' + ('0' + m % 60).slice(-2) : m) + ':' + ('0' + s).slice(-2); }
+
+  function render() {
+    var m = media;
+    $('src').textContent = m ? shortApp(m.app) : 'Media';
+    $('title').textContent = m && m.title ? m.title : 'Nothing playing';
+    $('artist').textContent = m ? (m.artist || m.album || '') : '';
+    $('ppIcon').setAttribute('d', m && m.playing ? PAUSE : PLAY);
+    var showArt = m && art && art.id === m.artId;
+    $('img').hidden = !showArt; $('note').hidden = !!showArt;
+    if (showArt && $('img').src !== art.src) { $('img').src = art.src; $('bg').style.backgroundImage = 'url(' + art.src + ')'; }
+    if (!showArt) $('bg').style.backgroundImage = 'none';
+    if (audio) { $('volFill').style.width = (audio.muted ? 0 : audio.volume) + '%'; $('volText').textContent = audio.muted ? 'off' : audio.volume; }
+    tick();
+  }
+  function tick() {
+    var m = media;
+    if (!m || !(m.durMs > 0)) { $('posFill').style.width = '0'; $('t0').textContent = ''; $('t1').textContent = ''; return; }
+    var pos = m.posMs + (m.playing ? ((Date.now() - recv) + (m.ageMs || 0)) * (m.playbackRate || 1) : 0);
+    pos = Math.min(pos, m.durMs);
+    $('posFill').style.width = (pos / m.durMs * 100) + '%';
+    $('t0').textContent = fmt(pos); $('t1').textContent = fmt(m.durMs);
+  }
+  setInterval(tick, 500);
+
+  phonebox.on('state', function (s) { media = s && s.media || null; audio = s && s.audio || null; recv = Date.now(); render(); });
+  phonebox.on('push', function (items) { var it = items && items.media_art; if (it && it.data && it.data.src) { art = it.data; render(); } });
+
+  $('prev').onclick = function () { phonebox.run('media-prev'); };
+  $('next').onclick = function () { phonebox.run('media-next'); };
+  $('pp').onclick = function () { phonebox.run('media-playpause'); if (media) { media.playing = !media.playing; render(); } };
+  // a tap on the volume bar: Windows moves 2 points a key press, so press towards the tapped level
+  $('volTrack').onclick = function (e) {
+    if (!audio) return;
+    var r = this.getBoundingClientRect(), target = Math.round(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * 100);
+    var presses = Math.min(50, Math.round(Math.abs(target - audio.volume) / 2)), id = target > audio.volume ? 'media-volup' : 'media-voldown';
+    for (var i = 0; i < presses; i++) setTimeout(function () { phonebox.run(id); }, i * 60);
+    audio.volume = target; audio.muted = false; render();
+  };
+</script>

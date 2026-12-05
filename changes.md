@@ -372,6 +372,20 @@ Battery saver → PhoneBox → No restrictions, plus Autostart on, for a setting
 - The shown page survives the screen being rebuilt (MIUI pages turn the phone upright).
 - Restarting the phone (Panel settings > Restart) brought USB debugging back when it was stuck at charging-only.
 
+## Home "Now playing" tile (2026-12-05)
+- PhoneBox's media tile crops the cover and shows the raw source id ("Brave._crx_agimnaknmldooml.UserData"); both are
+  inside PhoneBox, so Home's media widget was replaced by a Custom HTML tile (dev/media-tile.html, widget id
+  media-custom, same place 6,0 6x4). Undo: put back {"id":"media","type":"media","x":6,"y":0,"w":6,"h":4}.
+  - Cover fits whole (object-fit: contain) over a blurred copy; source shortened to the app ("Brave").
+  - Title, artist, position (from the state feed), prev / play-pause / next, volume bar (taps press volume keys).
+  - New PhoneBox shortcuts (builtin:keys): media-prev, media-playpause, media-next, media-voldown, media-volup.
+- PC bridge PushMediaArt thread: when /api/media's artId changes, GET /api/art, shrink to <=400 px JPEG (<=40 KB),
+  push as "media_art" {id, src: data URL} (the tile's sandbox can't load the agent's image address). Compile now also
+  needs /r:System.Drawing.dll.
+- MIUI status bar: `settings put secure icon_blacklist rotate,headset,airplane,clock` (aeroplane icon hidden; the
+  expanded pull-down keeps MIUI's own date/time header). `settings put system use_control_panel 1` tried for MIUI's
+  newer Control center (volume slider); not confirmed yet.
+
 ## Accounts
 A Google and a Mi account were signed in to enable "Install via USB". Device-owner (full kiosk lock)
 needs zero accounts: sign out of both before `dpm set-device-owner`.

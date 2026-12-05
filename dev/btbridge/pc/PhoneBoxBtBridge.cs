@@ -371,11 +371,79 @@ namespace PanelBridge
                 var pusher = new Thread(PushPhoneBattery); pusher.IsBackground = true; pusher.Start();
                 var idler = new Thread(ReportIdle); idler.IsBackground = true; idler.Start();
                 var watcher = new Thread(WatchPanel); watcher.IsBackground = true; watcher.Start();
+                var cover = new Thread(PushMediaArt); cover.IsBackground = true; cover.Start();
                 while (true)
                 {
                     try { Serve(phone, agentPort); }
                     catch (Exception e) { Log.Write("server: " + e.Message + "; retry in 5 s"); }
                     Thread.Sleep(5000);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Every 2 s: when the PC's media cover changes (GET /api/media, artId), its image (GET /api/art) goes to the pushed
+        /// value "media_art" as {"id": artId, "src": JPEG data URL of at most 400 px}, which the Home "Now playing" Custom
+        /// HTML tile (dev\media-tile.html) shows: its sandbox can't load the agent's own image address. Local port only.
+        /// </summary>
+        static void PushMediaArt()
+        {
+            var artId = new System.Text.RegularExpressions.Regex("\"artId\"\\s*:\\s*(\\d+)");
+            string last = null, lastError = null;
+            while (true)
+            {
+                try
+                {
+                    using (var web = new WebClient())
+                    {
+                        var m = artId.Match(web.DownloadString("http://127.0.0.1:8765/api/media"));
+                        string id = m.Success ? m.Groups[1].Value : "0";
+                        if (id != last && id != "0")
+                        {
+                            byte[] image = web.DownloadData("http://127.0.0.1:8765/api/art?id=" + id);
+                            string src = "data:image/jpeg;base64," + Convert.ToBase64String(Shrink(image, 400, 40000));
+                            web.Headers[HttpRequestHeader.ContentType] = "application/json";
+                            web.UploadString("http://127.0.0.1:8765/api/push/media_art", "POST", "{\"id\":" + id + ",\"src\":\"" + src + "\"}");
+                            Log.Write("media cover pushed: art " + id + ", " + src.Length / 1024 + " KB");
+                        }
+                        last = id;
+                    }
+                    lastError = null;
+                }
+                catch (Exception e) { if (e.Message != lastError) { Log.Write("media cover: " + e.Message); lastError = e.Message; } }
+                Thread.Sleep(2000);
+            }
+        }
+
+        /// <summary>An image as a JPEG no larger than [max] px a side and, lowering the quality, [maxBytes] if it can.</summary>
+        static byte[] Shrink(byte[] image, int max, int maxBytes)
+        {
+            using (var input = new MemoryStream(image))
+            using (var src = System.Drawing.Image.FromStream(input))
+            {
+                double scale = Math.Min(1.0, (double)max / Math.Max(src.Width, src.Height));
+                int w = Math.Max(1, (int)Math.Round(src.Width * scale)), h = Math.Max(1, (int)Math.Round(src.Height * scale));
+                using (var bmp = new System.Drawing.Bitmap(w, h))
+                {
+                    using (var g = System.Drawing.Graphics.FromImage(bmp))
+                    {
+                        g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                        g.DrawImage(src, 0, 0, w, h);
+                    }
+                    var jpeg = System.Drawing.Imaging.ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == System.Drawing.Imaging.ImageFormat.Jpeg.Guid);
+                    byte[] best = null;
+                    for (long q = 85; q >= 40; q -= 15)
+                    {
+                        using (var output = new MemoryStream())
+                        {
+                            var p = new System.Drawing.Imaging.EncoderParameters(1);
+                            p.Param[0] = new System.Drawing.Imaging.EncoderParameter(System.Drawing.Imaging.Encoder.Quality, q);
+                            bmp.Save(output, jpeg, p);
+                            best = output.ToArray();
+                            if (best.Length <= maxBytes) break;
+                        }
+                    }
+                    return best;
                 }
             }
         }

@@ -80,11 +80,16 @@ public class ControlCenter extends AccessibilityService {
         addStrip();
     }
 
-    /** Another app coming to the front (Home, a notification's app, MIUI's own screens) closes the panel. */
+    /**
+     * Another app coming to the front (Home, a notification's app, MIUI's own screens) closes the panel. Which app is in
+     * front also goes to the idle clock, which starts PhoneBox's panel afresh in an outage only while PhoneBox is in front.
+     */
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (panel == null || event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
+        if (event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
         CharSequence pkg = event.getPackageName();
-        if (pkg != null && !getPackageName().contentEquals(pkg) && SystemClock.elapsedRealtime() - openedAt > 800) close(false);
+        if (pkg == null) return;
+        IdleClock.onFrontApp(this, pkg.toString());
+        if (panel != null && !getPackageName().contentEquals(pkg) && SystemClock.elapsedRealtime() - openedAt > 800) close(false);
     }
 
     @Override public void onInterrupt() { }

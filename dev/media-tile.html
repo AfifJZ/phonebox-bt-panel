@@ -3,6 +3,7 @@
        or stretched; a blurred copy of it fills the rest. The cover comes from the PC bridge as the pushed value
        "media_art" ({id, src: JPEG data URL}), as this sandbox can't load the agent's image address.
      - The source is shortened to the app: "Brave._crx_agimnaknmldooml.UserData" reads "Brave".
+     - With no state from the PC for 3 s it shows "Nothing playing" and an empty volume, not the last song.
      - Controls press media keys on the PC through PhoneBox shortcuts media-prev / media-playpause / media-next /
        media-voldown / media-volup (builtin:keys); a tap on the volume bar presses volume keys towards that level. -->
 <style>
@@ -91,6 +92,7 @@
     if (showArt && $('img').src !== art.src) { $('img').src = art.src; $('bg').style.backgroundImage = 'url(' + art.src + ')'; }
     if (!showArt) $('bg').style.backgroundImage = 'none';
     if (audio) { $('volFill').style.width = (audio.muted ? 0 : audio.volume) + '%'; $('volText').textContent = audio.muted ? 'off' : audio.volume; }
+    else { $('volFill').style.width = '0'; $('volText').textContent = ''; }
     tick();
   }
   function tick() {
@@ -102,8 +104,17 @@
     $('t0').textContent = fmt(pos); $('t1').textContent = fmt(m.durMs);
   }
   setInterval(tick, 500);
+  // no state from the PC for 3 s (link down, PC asleep, agent stopped): nothing is shown as playing, the volume empties;
+  // the next state brings them back
+  setInterval(function () { if ((media || audio) && Date.now() - recv > 3000) { media = null; audio = null; render(); } }, 500);
 
-  phonebox.on('state', function (s) { media = s && s.media || null; audio = s && s.audio || null; recv = Date.now(); render(); });
+  // only a new state counts (the agent's ts): PhoneBox hands its last one to the tiles again when it goes offline
+  var lastTs = null;
+  phonebox.on('state', function (s) {
+    if (!s || s.ts == null || s.ts === lastTs) return;
+    lastTs = s.ts;
+    media = s.media || null; audio = s.audio || null; recv = Date.now(); render();
+  });
   phonebox.on('push', function (items) { var it = items && items.media_art; if (it && it.data && it.data.src) { art = it.data; render(); } });
 
   $('prev').onclick = function () { phonebox.run('media-prev'); };

@@ -31,6 +31,9 @@ import java.util.Set;
  * bridge posts to the agent on its local port, where the agent checks it as it checks PhoneBox's own answers. What
  * this card cannot do (typing an answer) is left to PhoneBox's card: "PhoneBox card" steps aside for that request.
  * A high-risk request takes two taps on Allow, as on PhoneBox's card.
+ * PhoneBox's own card must never show over or around this one: a dim cover goes up the moment the PC bridge says a
+ * card is coming (CARD_SOON, before PhoneBox has fetched and drawn its own), and an answered card stays a moment
+ * longer than PhoneBox's, which leaves only after its own fetch.
  */
 final class ApprovalCard {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -48,6 +51,12 @@ final class ApprovalCard {
     private static boolean confirming, sending;
     private static long sentAt;
     private static Runnable ticker;
+    /** The dim cover put up when a card is on its way (CARD_SOON), until the card itself is drawn. */
+    private static View shield;
+    private static final long SHIELD_MAX_MS = 3000, LINGER_MS = 700;
+    private static final Runnable dropShield = ApprovalCard::removeShield;
+    /** A hide waiting for PhoneBox's own card under this one to go first. */
+    private static Runnable lingering;
 
     private ApprovalCard() { }
 
@@ -73,7 +82,47 @@ final class ApprovalCard {
     }
 
     /** The link to the PC went down (any thread): what it sent is no longer known to be true. */
-    static void onLinkDown() { MAIN.post(() -> { items = new JSONArray(); hide(); }); }
+    static void onLinkDown() { MAIN.post(() -> { items = new JSONArray(); hide(); removeShield(); }); }
+
+    /**
+     * A CARD_SOON frame (any thread): the agent has just queued a request for the phone. PhoneBox draws its own card
+     * (green Allow) once it has fetched the list over Bluetooth; this cover (the card's own dim backdrop, which takes
+     * the taps) is up before that, so PhoneBox's card is never seen, and this app's card replaces it when the list
+     * (APPROVALS) is here. It goes by itself after 3 s if no card comes.
+     */
+    static void onCardSoon(Context ctx) {
+        Context c = ctx.getApplicationContext();
+        MAIN.post(() -> {
+            if (view != null || shield != null || !Settings.canDrawOverlays(c)) return;
+            View s = new View(c);
+            s.setBackgroundColor(SCRIM);
+            s.setForceDarkAllowed(false);
+            s.setClickable(true); // nothing under it can be tapped meanwhile
+            try {
+                ((WindowManager) c.getSystemService(Context.WINDOW_SERVICE)).addView(s, overlay("ApprovalShield"));
+                shield = s;
+                MAIN.postDelayed(dropShield, SHIELD_MAX_MS);
+            } catch (Exception e) { Log.w(BridgeService.TAG, "approval cover: " + e.getMessage()); }
+        });
+    }
+
+    private static void removeShield() {
+        MAIN.removeCallbacks(dropShield);
+        if (shield == null) return;
+        try { ((WindowManager) shield.getContext().getSystemService(Context.WINDOW_SERVICE)).removeView(shield); } catch (Exception ignored) { }
+        shield = null;
+    }
+
+    /** A full-screen overlay window like the card's: over everything, not taking the keyboard focus, screen kept on. */
+    private static WindowManager.LayoutParams overlay(String title) {
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+                PixelFormat.TRANSLUCENT);
+        lp.setTitle(title);
+        return lp;
+    }
 
     private static JSONObject first() {
         for (int i = 0; i < items.length(); i++) {
@@ -85,7 +134,16 @@ final class ApprovalCard {
 
     private static void refresh(Context c) {
         JSONObject a = first();
-        if (a == null) { hide(); return; }
+        if (a == null) {
+            // answered (here or at the PC) or expired: PhoneBox's card under this one goes only after its own fetch over
+            // Bluetooth, so this one stays a moment longer, or that green card would show for a moment
+            if (view != null && shownId != null && !deferred.contains(shownId)) {
+                if (lingering == null) { lingering = () -> { lingering = null; hide(); }; MAIN.postDelayed(lingering, LINGER_MS); }
+                return;
+            }
+            hide();
+            return;
+        }
         String id = a.optString("id");
         if (view != null && id.equals(shownId)) {
             // the same request again: an answer that the agent did not take (expired, refused) frees the buttons
@@ -97,6 +155,7 @@ final class ApprovalCard {
     }
 
     private static void hide() {
+        if (lingering != null) { MAIN.removeCallbacks(lingering); lingering = null; }
         if (ticker != null) { MAIN.removeCallbacks(ticker); ticker = null; }
         if (view != null) {
             try { ((WindowManager) view.getContext().getSystemService(Context.WINDOW_SERVICE)).removeView(view); } catch (Exception ignored) { }
@@ -277,16 +336,11 @@ final class ApprovalCard {
         card.addView(bar);
 
         scrim.addView(card, new FrameLayout.LayoutParams(Math.round(screenW * 0.86f), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
-        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
-                WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
-                PixelFormat.TRANSLUCENT);
-        lp.setTitle("ApprovalCard");
         try {
             IdleClock.hide();
-            ((WindowManager) c.getSystemService(Context.WINDOW_SERVICE)).addView(scrim, lp);
+            ((WindowManager) c.getSystemService(Context.WINDOW_SERVICE)).addView(scrim, overlay("ApprovalCard"));
             view = scrim;
+            removeShield(); // the card is up: its cover can go
             shownId = id;
             long expires = a.optLong("expiresAt", 0);
             ticker = () -> {

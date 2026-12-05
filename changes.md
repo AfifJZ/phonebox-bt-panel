@@ -555,6 +555,37 @@ Battery saver → PhoneBox → No restrictions, plus Autostart on, for a setting
   closed by phone" / "aborted by the software in your host machine"), each after up to 12 s without data, when the
   readings freeze. Cause not found yet (the phone's log had rolled over).
 
+## Readings drop when the PC is gone; one approval card only (2026-12-05, Panel settings 1.31)
+- Readings froze, never dropped: PhoneBox keeps the last data it had (D.state, quotas, sessions, processes, media) when
+  nothing more comes, by design, and its app can't be changed. While linked they did update every second (60 s of
+  screenshots: CPU / network tiles changed every frame; the live stream reopens every 61 s as PhoneBox does on "Wi-Fi").
+- Home bottom row: PhoneBox's four stat tiles (CPU, GPU, RAM, NETWORK) are one Custom HTML widget now,
+  dev\stats-tile.html (id stats-custom, x 0 y 4 w 12 h 2), drawn like PhoneBox's (label, value, detail, 90-sample chart)
+  from the same readings. A sample counts only while fresh (pc.seq changes): none for 3 s -> every value 0, charts
+  fall, detail "No data from the PC" in red; the next sample brings them back. A tap on CPU / RAM opens Processes; it
+  does the Home -> Application wrap swipe too. Set up by dev\home-stats.py (the four tiles as they were:
+  dev\restore\home-stats.json; `python -I dev\home-stats.py backup.json --undo` puts them back).
+- Home Now playing (media-tile.html): no new state for 3 s -> "Nothing playing", empty volume. Clock tile: its link dot
+  goes red then too. Both count only new states (the agent's ts): PhoneBox hands its last state to the tiles again when
+  it goes offline, which had kept the dot green.
+- Every other page (AI quotas, Sessions, System, Processes, Music): Panel settings 1.31 (IdleClock) starts PhoneBox's
+  panel afresh 3 s into an outage (link down or PhoneBox not answering on the PC), once, and only while PhoneBox is in
+  front (else when it comes back; the Control center's window events say which app is in front). A fresh panel has
+  only its saved layout: System's charts empty, AI quotas "Quota data arrives once the computer is connected", Home 0 /
+  "Waiting for the PC"; all fill in by themselves about 10-15 s after the PC is back. A drop shorter than 3 s restarts
+  nothing. The panel comes back on Home. Tested by stopping the PC bridge: restart 3.1 s after the link went
+  (logcat "PC gone: PhoneBox's panel started afresh"), System refilled after relink.
+- Two cards for one question / permission: PhoneBox drew its own card (green Allow) as soon as the agent's event came,
+  and the panel's card covered it up to 2 s later (the PC bridge polled /api/approvals every 2 s); answering the panel's
+  card took both away. Now the PC bridge reads the agent's own live stream on its local port for events
+  (WatchAgentEvents): a new request sends CARD_SOON (new frame 14) at once, and the phone puts up the card's dim cover
+  (ApprovalShield) before PhoneBox has fetched and drawn its card; the panel's card replaces the cover. After an answer
+  the panel's card stays 0.7 s, until PhoneBox's has gone too. Screen recordings of a test card (`echo panel test`,
+  denied): before, PhoneBox's green card showed 0.2 s before the panel's and 0.15 s after it; after, not in any frame.
+  The bridge's local requests also skip the proxy lookup now (WebRequest.DefaultWebProxy = null).
+- Android SDK for phone builds downloaded again into devndroid-sdk (build-tools_r34-windows.zip, platform-29_r05.zip
+  from dl.google.com, SHA-1 checked against Google's repository2-3.xml); not in git.
+
 ## Accounts
 A Google and a Mi account were signed in to enable "Install via USB". Device-owner (full kiosk lock)
 needs zero accounts: sign out of both before `dpm set-device-owner`.

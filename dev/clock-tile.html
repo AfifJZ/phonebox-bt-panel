@@ -33,7 +33,11 @@ function tick() {
   document.getElementById('dot').className = 'dot' + (Date.now() - lastState < 6000 ? ' on' : '');
 }
 setInterval(tick, 1000); tick();
+var lastTs = null;
 phonebox.on('state', function (s) {
+  // only a new state counts (the agent's ts): PhoneBox hands its last one to the tiles again when it goes offline
+  if (!s || s.ts == null || s.ts === lastTs) return;
+  lastTs = s.ts;
   lastState = Date.now();
   if (s && s.host) document.getElementById('host').textContent = s.host;
 });

@@ -33,12 +33,17 @@ Payload is at most 8192 bytes.
 | 11   | DECIDE | phone→PC | 0      | UTF-8 JSON `{"id","decision","value"}`: the phone's answer to a waiting request |
 | 12   | PANEL | both      | 0      | UTF-8 JSON `{"rotate": bool}`: phone→PC sets PhoneBox's page rotation (Control center "Auto swipe"); PC→phone reports it |
 | 13   | OPEN_APP | PC→phone | 0    | UTF-8 JSON `{"app": "settings" \| "security"}`: a tap on PhoneBox's Phone page; the phone opens that app (nothing else) |
+| 14   | CARD_SOON | PC→phone | 0   | none: a permission / question card is on its way; the phone covers the screen until the card (APPROVALS) is drawn, at most 3 s |
 
 - NOTE: the hook script `dev\claude-hooks\phone-notify.ps1` leaves notes on the agent as pushed values
   `phone_note_*`; the PC bridge polls GET /api/push every 2 s, sends them oldest first and deletes each one sent.
   `source` is claude | codex (colour and logo), `kind` finished | needs. The PC bridge also sends Windows
   notifications as notes while linked: `{source: "windows", kind: "info", app, sessionId: "win:<AppUserModelId>",
   text, at, icon: PNG data URL}` (pc\Notifications.cs), drawn in blue with the app's icon.
+- CARD_SOON: the PC bridge reads the agent's own live stream (GET /api/stream on its local port) for its events; on a
+  new request (`approval`) it sends CARD_SOON at once and then the list (APPROVALS), on `approval-done` the list. PhoneBox
+  draws its own card only after that event and one more fetch over Bluetooth, so the phone's cover is up first and
+  PhoneBox's green card is never seen; after an answer the phone's card stays 0.7 s, until PhoneBox's has gone too.
 - APPROVALS is sent on change and on link up; the phone draws the first request as its own card (agent colour,
   buttons on the right) over PhoneBox's, and the note card steps aside while any request waits. `agent:false`
   shows the offline clock ("PhoneBox is not running on the PC") after 20 s, as a lost link does.

@@ -3,6 +3,7 @@ and everything else stay). phone-page.py and notifs-page.py set those pages up i
 
   home   clock-custom  clock-tile.html
   home   media-custom  media-tile.html
+  home   stats-custom  stats-tile.html   (set up by home-stats.py)
   notifs notifs-page   notifs-page-tile.html
   phone  phone-page    phone-page-tile.html
 
@@ -12,7 +13,7 @@ import json, os, re, sys, urllib.request
 
 API = 'http://127.0.0.1:8765/api/settings'
 HERE = os.path.dirname(os.path.abspath(__file__))
-FILES = {'clock-custom': 'clock-tile.html', 'media-custom': 'media-tile.html',
+FILES = {'clock-custom': 'clock-tile.html', 'media-custom': 'media-tile.html', 'stats-custom': 'stats-tile.html',
          'notifs-page': 'notifs-page-tile.html', 'phone-page': 'phone-page-tile.html'}
 
 s = json.load(urllib.request.urlopen(API))

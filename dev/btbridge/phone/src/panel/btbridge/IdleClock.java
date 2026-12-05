@@ -29,8 +29,9 @@ import java.util.Date;
  * A bold, bright clock over the panel when nobody is using it: no keyboard or mouse input on the PC (the bridge sends
  * the PC's idle time in IDLE frames) and no touch on the phone, both for the chosen minutes (5 by default). A touch on
  * the phone, or input on the PC, brings the panel back. When the PC is gone (link down, or PhoneBox not answering on
- * it) the clock shows after 20 s with the reason, as PhoneBox keeps its last readings on screen; a touch hides it for
- * 30 s. Drawn as an overlay (the same permission as the camera band); phone touches are seen by a 1-pixel overlay that
+ * it) the clock shows after 20 s with the reason; a touch hides it for 30 s. PhoneBox itself keeps the PC's last readings
+ * on screen without the PC, so they looked frozen: 3 s into such an outage, with PhoneBox in front, its panel is started
+ * afresh (see clearPanel), so every page's readings are empty until the PC is back. Drawn as an overlay (the same permission as the camera band); phone touches are seen by a 1-pixel overlay that
  * receives ACTION_OUTSIDE for touches anywhere else, and reads nothing of them.
  */
 final class IdleClock {
@@ -45,6 +46,12 @@ final class IdleClock {
     private static boolean linkUp, agentUp = true, started;
     private static String offlineNote = "PC not connected";
     private static long offlineSince; // SystemClock.elapsedRealtime() when the PC went away; 0 while it is there
+    /** How long the PC may be gone before PhoneBox's panel is started afresh (a link that drops and is back sooner, no). */
+    private static final long CLEAR_AFTER_MS = 3000;
+    /** Whether PhoneBox's panel shows nothing old: restarted in this outage, or no PC data yet since this app started. */
+    private static boolean panelClear = true;
+    /** The app in front, from the Control center's window events (the system UI and this app's own windows left out). */
+    private static String front = Lockdown.PHONEBOX;
     private static long lastTouch = SystemClock.elapsedRealtime();
     private static int pcIdle; // seconds, from the last IDLE frame
     private static Runnable tickRun;
@@ -112,7 +119,7 @@ final class IdleClock {
     /** The link is back (any thread). */
     static void onLinkUp(Context ctx) {
         Context c = ctx.getApplicationContext();
-        MAIN.post(() -> { linkUp = true; agentUp = true; offlineSince = 0; evaluate(c); });
+        MAIN.post(() -> { linkUp = true; agentUp = true; offlineSince = 0; panelClear = false; evaluate(c); });
     }
 
     /** Whether PhoneBox's agent answers on the PC, from the PC bridge (any thread); the link itself may be fine. */
@@ -122,14 +129,37 @@ final class IdleClock {
             if (up == agentUp) return;
             agentUp = up;
             if (!up) away(c, "PhoneBox is not running on the PC");
-            else if (linkUp) { offlineSince = 0; evaluate(c); }
+            else if (linkUp) { offlineSince = 0; panelClear = false; evaluate(c); }
         });
     }
 
     private static void away(Context c, String why) {
         offlineNote = why;
         if (offlineSince == 0) offlineSince = SystemClock.elapsedRealtime();
+        MAIN.postDelayed(() -> clearPanel(c), CLEAR_AFTER_MS + 50);
         evaluate(c);
+    }
+
+    /** Another app came to the front (main thread, from the Control center's accessibility events). */
+    static void onFrontApp(Context ctx, String pkg) {
+        if (pkg.equals("com.android.systemui") || pkg.equals(ctx.getPackageName())) return; // pull-down, this app's overlays
+        front = pkg;
+        clearPanel(ctx.getApplicationContext()); // PhoneBox back in front during an outage: cleared now
+    }
+
+    /**
+     * With the PC gone for CLEAR_AFTER_MS and PhoneBox in front, starts PhoneBox's panel afresh, once per outage. PhoneBox
+     * keeps the last readings it had (CPU, charts, AI quotas, sessions, processes, media) when nothing more comes; a fresh
+     * panel has only its saved layout, so every reading is empty ("PC not connected") until the PC answers again, which
+     * fills them in by itself. Not while another app is in front: then it happens when PhoneBox comes back.
+     */
+    private static void clearPanel(Context c) {
+        if (panelClear || offlineSince == 0 || SystemClock.elapsedRealtime() - offlineSince < CLEAR_AFTER_MS || !Lockdown.PHONEBOX.equals(front)) return;
+        panelClear = true;
+        try {
+            c.startActivity(new Intent().setComponent(Lockdown.PHONEBOX_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+            Log.i(BridgeService.TAG, "PC gone: PhoneBox's panel started afresh (" + offlineNote + ")");
+        } catch (Exception e) { Log.w(BridgeService.TAG, "panel restart: " + e.getMessage()); }
     }
 
     /** The PC's idle time from the bridge (any thread). */

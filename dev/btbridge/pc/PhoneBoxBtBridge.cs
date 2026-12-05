@@ -161,7 +161,7 @@ namespace PanelBridge
     /// <summary>One RFCOMM link from the phone and the TCP streams it carries.</summary>
     sealed class Link
     {
-        const int HELLO = 1, OPEN = 2, DATA = 3, CLOSE = 4, PING = 5, PONG = 6, TIME = 7, IDLE = 8, NOTE = 9, APPROVALS = 10, DECIDE = 11, PANEL = 12, OPEN_APP = 13, MAX_PAYLOAD = 8192;
+        const int HELLO = 1, OPEN = 2, DATA = 3, CLOSE = 4, PING = 5, PONG = 6, TIME = 7, IDLE = 8, NOTE = 9, APPROVALS = 10, DECIDE = 11, PANEL = 12, OPEN_APP = 13, CARD_SOON = 14, MAX_PAYLOAD = 8192;
         static readonly byte[] HelloPayload = Encoding.ASCII.GetBytes("PBBT1");
 
         readonly Socket _bt;
@@ -304,6 +304,13 @@ namespace PanelBridge
             try { Send(OPEN_APP, 0, p, p.Length); return true; } catch (Exception e) { Close("write: " + e.Message); return false; }
         }
 
+        /// <summary>A permission / question card is on its way: the phone covers the screen at once (no payload).</summary>
+        public void SendCardSoon()
+        {
+            if (Closed) return;
+            try { Send(CARD_SOON, 0, null, 0); } catch (Exception e) { Close("write: " + e.Message); }
+        }
+
         /// <summary>PhoneBox settings the phone's Control center shows, as UTF-8 JSON {"rotate": bool}.</summary>
         public bool SendPanel(string json)
         {
@@ -398,10 +405,12 @@ namespace PanelBridge
                     if (args[i] == "--phone") phone = BthEndPoint.Parse(args[i + 1]);
                     else if (args[i] == "--agent-port") agentPort = int.Parse(args[i + 1]);
                 }
+                WebRequest.DefaultWebProxy = null; // every request goes to the agent on 127.0.0.1: no proxy lookup on the way
                 Log.Write("start; phone=" + (phone.HasValue ? BthEndPoint.Format(phone.Value) : "any paired") + " agent port=" + agentPort);
                 var pusher = new Thread(PushPhoneBattery); pusher.IsBackground = true; pusher.Start();
                 var idler = new Thread(ReportIdle); idler.IsBackground = true; idler.Start();
                 var watcher = new Thread(WatchPanel); watcher.IsBackground = true; watcher.Start();
+                var events = new Thread(WatchAgentEvents); events.IsBackground = true; events.Start();
                 var cover = new Thread(PushMediaArt); cover.IsBackground = true; cover.Start();
                 LaptopApps.Start(() => _current);
                 ThreadPool.QueueUserWorkItem(_ => NotifHistory.Push());
@@ -633,6 +642,45 @@ namespace PanelBridge
                 if (card) Interlocked.Exchange(ref _attentionUntil, System.Diagnostics.Stopwatch.GetTimestamp() + 60 * System.Diagnostics.Stopwatch.Frequency);
                 if (card != _attention) { _attention = card; Log.Write(card ? "a permission card is waiting: panel kept awake" : "no permission card waiting"); }
                 _pollNow.WaitOne(2000);
+            }
+        }
+
+        /// <summary>
+        /// The agent's live stream on its local port, read only for its events: a new or answered permission / question
+        /// card wakes WatchPanel at once, and a new one first sends CARD_SOON, so the phone covers the screen before
+        /// PhoneBox draws its own card (green Allow), which it does after this same event and one more request over
+        /// Bluetooth. With WatchPanel's 2 s poll alone, PhoneBox's card showed for a moment before the phone's own.
+        /// </summary>
+        static void WatchAgentEvents()
+        {
+            string lastError = null;
+            while (true)
+            {
+                try
+                {
+                    var req = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:8765/api/stream");
+                    req.Timeout = 10000;
+                    req.ReadWriteTimeout = 15000; // the agent sends a state every second
+                    using (var resp = req.GetResponse())
+                    using (var r = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                    {
+                        lastError = null;
+                        string line, ev = null;
+                        while ((line = r.ReadLine()) != null)
+                        {
+                            if (line.Length == 0) ev = null;
+                            else if (line.StartsWith("event:", StringComparison.Ordinal)) ev = line.Substring(6).Trim();
+                            else if (ev == "event" && line.StartsWith("data:", StringComparison.Ordinal) && line.Contains("\"kind\":\"approval"))
+                            {
+                                var link = _current;
+                                if (line.Contains("\"kind\":\"approval\"") && link != null) link.SendCardSoon(); // a new one, not approval-done
+                                _pollNow.Set();
+                            }
+                        }
+                    }
+                }
+                catch (Exception e) { if (e.Message != lastError) { Log.Write("agent events: " + e.Message); lastError = e.Message; } }
+                Thread.Sleep(5000);
             }
         }
 

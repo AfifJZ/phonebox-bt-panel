@@ -1,0 +1,165 @@
+<!-- PhoneBox Custom HTML widget: Home's bottom row, CPU / GPU / RAM / NETWORK (12 x 2, no card), in place of PhoneBox's
+     own four "stat" tiles, drawn the same way (label, value, detail line, 90-sample chart) from the same readings
+     (PhoneBox's state, pc.*). The difference: PhoneBox keeps showing the last readings when no more come (Bluetooth link
+     down, PC asleep, agent stopped), so they look frozen. Here a reading counts only while it is fresh: with no new
+     sample (pc.seq) for 3 s every value drops to 0, the charts fall to the bottom, and the detail line says why; the
+     first new sample brings them back. A tap on CPU or RAM opens the Processes page (as PhoneBox's tiles do).
+     Also does PhoneBox's wrap-around swipe (Home, swipe right: Application), which PhoneBox can't see in this frame. -->
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; }
+  body { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; overflow: hidden;
+         color: #eef2f6; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  .card { position: relative; overflow: hidden; container-type: size; background: rgba(255, 255, 255, 0.045);
+          border: 1px solid rgba(255, 255, 255, 0.08); border-radius: clamp(10px, 7cqmin, 20px);
+          padding: clamp(5px, 9cqh, 10px) clamp(8px, 6cqw, 12px); }
+  canvas { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 52%; opacity: .5; }
+  .label { position: relative; font-size: clamp(9px, 12cqh, 11px); letter-spacing: .14em; color: var(--c); font-weight: 700; white-space: nowrap; }
+  .val { position: relative; margin-top: 1px; white-space: nowrap; text-shadow: 0 1px 6px rgba(0, 0, 0, .9); }
+  .val b { font-size: clamp(16px, 30cqh, 40px); font-weight: 500; letter-spacing: -0.02em; }
+  .val small { font-size: clamp(10px, 14cqh, 15px); color: #8a94a3; margin-left: 2px; }
+  .sub { position: relative; font-size: clamp(9.5px, 13cqh, 13px); color: #8a94a3; white-space: nowrap; overflow: hidden;
+         text-overflow: ellipsis; text-shadow: 0 1px 6px rgba(0, 0, 0, .9); }
+  .stale .val b { color: #8a94a3; }
+  .stale .sub { color: #f87171; }
+  @container (max-height: 60px) { .sub { display: none; } }
+</style>
+<div class="card" id="cpu" style="--c:#2dd4bf"><canvas></canvas><div class="label">CPU</div><div class="val"><b>0</b><small>%</small></div><div class="sub">&nbsp;</div></div>
+<div class="card" id="gpu" style="--c:#84cc16"><canvas></canvas><div class="label">GPU</div><div class="val"><b>0</b><small>%</small></div><div class="sub">&nbsp;</div></div>
+<div class="card" id="ram" style="--c:#a78bfa"><canvas></canvas><div class="label">RAM</div><div class="val"><b>0</b><small>GB</small></div><div class="sub">&nbsp;</div></div>
+<div class="card" id="net" style="--c:#f59e0b"><canvas></canvas><div class="label">NETWORK</div><div class="val"><b>0</b><small>B/s</small></div><div class="sub">&nbsp;</div></div>
+<script>
+  var HIST = 90, STALE_MS = 3000;
+  var COLORS = { cpu: '#2dd4bf', gpu: '#84cc16', ram: '#a78bfa', net: '#f59e0b' };
+  var hist = { cpu: [], gpu: [], ram: [], down: [], up: [] };
+  var last = null, lastSeq = null, freshAt = 0, everFresh = false, ramTotal = 1, staleTick = 0;
+  var $ = function (id) { return document.getElementById(id); };
+
+  function push(key, v) { var h = hist[key]; h.push(v == null ? 0 : v); if (h.length > HIST) h.shift(); }
+  function round(v) { return v == null ? '—' : String(Math.round(v)); }
+  function r1(v) { return v == null ? '—' : String(Math.round(v * 10) / 10); }
+  function rate(bps) {
+    if (bps == null) return ['—', ''];
+    if (bps >= 1e9) return [(bps / 1e9).toFixed(1), 'GB/s'];
+    if (bps >= 1e6) return [(bps / 1e6).toFixed(bps >= 1e8 ? 0 : 1), 'MB/s'];
+    if (bps >= 1e3) return [(bps / 1e3).toFixed(0), 'KB/s'];
+    return [Math.round(bps).toString(), 'B/s'];
+  }
+  function shortCpu(n) { return (n || '').replace(/^(AMD|Intel\(R\))\s*/, '').split(' ').slice(0, 4).join(' '); }
+
+  // PhoneBox's chart: the newest sample at the right edge, one step per sample, a fading fill under the line
+  function chart(card, data, max, color) {
+    var c = card.querySelector('canvas'), dpr = window.devicePixelRatio || 1;
+    var w = Math.max(1, Math.round(c.clientWidth * dpr)), hh = Math.max(1, Math.round(c.clientHeight * dpr));
+    if (c.width !== w || c.height !== hh) { c.width = w; c.height = hh; }
+    var g = c.getContext('2d');
+    g.clearRect(0, 0, w, hh);
+    if (data.length < 2) return;
+    max = max || 1;
+    var top = 4 * dpr, step = w / (HIST - 1), x0 = w - (data.length - 1) * step;
+    var y = function (v) { return hh - (Math.min(v, max) / max) * (hh - top); };
+    var trace = function () { g.beginPath(); g.moveTo(x0, y(data[0])); for (var i = 1; i < data.length; i++) g.lineTo(x0 + i * step, y(data[i])); };
+    trace(); g.lineTo(w, hh); g.lineTo(x0, hh); g.closePath();
+    var grad = g.createLinearGradient(0, 0, 0, hh);
+    grad.addColorStop(0, color + '55'); grad.addColorStop(1, color + '00');
+    g.fillStyle = grad; g.fill();
+    trace(); g.lineWidth = 1.6 * dpr; g.lineJoin = 'round'; g.strokeStyle = color; g.stroke();
+  }
+
+  function show(id, value, unit, sub, stale) {
+    var card = $(id);
+    card.classList.toggle('stale', stale);
+    card.querySelector('b').textContent = value;
+    card.querySelector('small').textContent = unit;
+    card.querySelector('.sub').textContent = sub || ' ';
+  }
+
+  function render() {
+    var stale = !everFresh || Date.now() - freshAt > STALE_MS;
+    var pc = !stale && last && last.pc, why = everFresh ? 'No data from the PC' : 'Waiting for the PC';
+    if (pc) {
+      var g = pc.gpu, parts = [];
+      show('cpu', round(pc.cpu), '%', [pc.cpuTemp != null ? Math.round(pc.cpuTemp) + '°C' : null, pc.cpuPower != null ? Math.round(pc.cpuPower) + ' W' : null]
+        .filter(Boolean).join(' · ') || shortCpu(pc.cpuName), false);
+      if (g) parts = [g.temp != null ? Math.round(g.temp) + '°C' : null, g.power != null ? Math.round(g.power) + ' W' : g.powerPct != null ? Math.round(g.powerPct) + '% power' : null].filter(Boolean);
+      show('gpu', round(g && g.util), '%', g ? parts.join(' · ') || g.name || 'Active' : 'No GPU data', false);
+      var pct = pc.ramTotalGb ? pc.ramUsedGb / pc.ramTotalGb * 100 : null;
+      $('ram').querySelector('.label').textContent = pct != null ? 'RAM (' + Math.round(pct) + '%)' : 'RAM';
+      show('ram', r1(pc.ramUsedGb), 'GB', pc.ramTotalGb ? r1(pc.ramUsedGb) + ' / ' + Math.round(pc.ramTotalGb) + ' GB' : '', false);
+      var down = rate(pc.netDownBps);
+      show('net', down[0], down[1], '↑ ' + rate(pc.netUpBps).join(' ') + (last.ping && last.ping.ms != null ? ' · ' + Math.round(last.ping.ms) + ' ms' : ''), false);
+    } else {
+      show('cpu', '0', '%', why, true);
+      show('gpu', '0', '%', why, true);
+      $('ram').querySelector('.label').textContent = 'RAM';
+      show('ram', '0', 'GB', why, true);
+      show('net', '0', 'B/s', why, true);
+    }
+    var netMax = Math.max.apply(null, [1].concat(hist.down, hist.up)) * 1.15;
+    chart($('cpu'), hist.cpu, 100, COLORS.cpu);
+    chart($('gpu'), hist.gpu, 100, COLORS.gpu);
+    chart($('ram'), hist.ram, ramTotal, COLORS.ram);
+    chart($('net'), hist.down, netMax, COLORS.net);
+  }
+
+  phonebox.on('state', function (s) {
+    var pc = s && s.pc;
+    if (!pc) return;
+    // a new sample only when the agent took one (pc.seq): a repeated state is not fresh data
+    var seq = pc.seq != null ? pc.seq + '/' + (pc.runId || '') : null;
+    if (seq !== null && seq === lastSeq) return;
+    lastSeq = seq; last = s; freshAt = Date.now(); everFresh = true; staleTick = 0;
+    if (pc.ramTotalGb) ramTotal = pc.ramTotalGb;
+    push('cpu', pc.cpu); push('gpu', pc.gpu && pc.gpu.util); push('ram', pc.ramUsedGb);
+    push('down', pc.netDownBps); push('up', pc.netUpBps);
+    render();
+  });
+
+  // no fresh sample: the readings drop to 0 and, once a second, the charts take a 0 too
+  setInterval(function () {
+    if (everFresh && Date.now() - freshAt <= STALE_MS) return;
+    if (++staleTick % 2 === 0) { push('cpu', 0); push('gpu', 0); push('ram', 0); push('down', 0); push('up', 0); }
+    render();
+  }, 500);
+  render();
+
+  // a tap on CPU or RAM: the Processes page
+  $('cpu').onclick = $('ram').onclick = function () { phonebox.goto('procs'); };
+  addEventListener('resize', render);
+</script>
+<script>
+  // PhoneBox's wrap-around swipe between its first and last page (Home and Application), which PhoneBox can't see
+  // inside this frame: its own tiles get it, Custom HTML tiles did not. Same rule as PhoneBox's: under 0.7 s, at least
+  // 40 px, mostly sideways. Only the way off the end (Home, swipe right: Application); the other way the pager turns the page by itself.
+  (function (dir, page) {
+    var on = false, x0, y0, t0, x, y;
+    // something that scrolls sideways (the letter chips) keeps the swipe for itself
+    function sideways(el) {
+      for (; el && el.nodeType === 1 && el !== document.body; el = el.parentElement) {
+        var o = getComputedStyle(el).overflowX;
+        if ((o === 'auto' || o === 'scroll') && el.scrollWidth > el.clientWidth) return true;
+      }
+      return false;
+    }
+    addEventListener('touchstart', function (e) {
+      on = e.touches.length === 1 && !sideways(e.target);
+      if (on) { x = x0 = e.touches[0].clientX; y = y0 = e.touches[0].clientY; t0 = Date.now(); }
+    }, { passive: true });
+    addEventListener('touchmove', function (e) {
+      if (!on) return;
+      if (e.touches.length !== 1) { on = false; return; }
+      x = e.touches[0].clientX; y = e.touches[0].clientY;
+    }, { passive: true });
+    function end() {
+      if (!on) return;
+      on = false;
+      var dx = x - x0, dy = y - y0;
+      if (Date.now() - t0 < 700 && dx * dir >= 40 && Math.abs(dx) > Math.abs(dy) * 1.3) phonebox.goto(page);
+    }
+    addEventListener('touchend', function (e) {
+      if (on && e.changedTouches.length === 1) { x = e.changedTouches[0].clientX; y = e.changedTouches[0].clientY; }
+      end();
+    }, { passive: true });
+    addEventListener('touchcancel', end, { passive: true }); // some WebViews end a swipe this way (PhoneBox #651)
+  })(1, 'phone');
+</script>

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="control_center_description">The panel\'s Control center: swipe down on the right half of the top edge for Bluetooth, flashlight, brightness, volume and quick toggles. Reads nothing on screen.</string>
+</resources>

@@ -68,7 +68,7 @@ public class BridgeService extends Service {
         cameraBand.start();
         IdleClock.start(this);
         IdleClock.onLinkDown(this); // no link yet: the clock shows if none comes within 20 s
-        dropGestureService(this);
+        enableControlCenter(this);
     }
 
     /** The black band over the camera strip (see CameraBand); re-checked by the lockdown loop every 5 s. */
@@ -175,19 +175,25 @@ public class BridgeService extends Service {
     }
 
     /**
-     * The edge gestures (Back swipes, pull-down quick panel) were removed in 1.15 at the user's request: their
-     * accessibility service no longer exists, so it leaves the enabled list (written by this app, which may).
+     * Turns on the panel's Control center (an accessibility service; this app may write the enabled list with
+     * WRITE_SECURE_SETTINGS). The edge gestures removed in 1.15 (PanelGestures) leave the list.
      */
-    private static void dropGestureService(Context c) {
+    private static void enableControlCenter(Context c) {
         try {
             String gone = "panel.btbridge/panel.btbridge.PanelGestures";
             String list = Settings.Secure.getString(c.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-            if (list == null || !(":" + list + ":").contains(":" + gone + ":")) return;
             StringBuilder keep = new StringBuilder();
-            for (String s : list.split(":")) if (!s.isEmpty() && !s.equals(gone)) keep.append(keep.length() > 0 ? ":" : "").append(s);
-            Settings.Secure.putString(c.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, keep.toString());
-            if (keep.length() == 0) Settings.Secure.putString(c.getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, "0");
-        } catch (Exception e) { Log.w(TAG, "gesture service cleanup: " + e.getMessage()); }
+            boolean has = false;
+            if (list != null) for (String s : list.split(":")) {
+                if (s.isEmpty() || s.equals(gone)) continue;
+                if (s.equals(ControlCenter.COMPONENT)) has = true;
+                keep.append(keep.length() > 0 ? ":" : "").append(s);
+            }
+            if (!has) keep.append(keep.length() > 0 ? ":" : "").append(ControlCenter.COMPONENT);
+            if (!keep.toString().equals(list)) Settings.Secure.putString(c.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, keep.toString());
+            if (Settings.Secure.getInt(c.getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, 0) != 1)
+                Settings.Secure.putString(c.getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, "1");
+        } catch (Exception e) { Log.w(TAG, "control center: " + e.getMessage()); }
     }
 
     /** Sends one frame on stream 0 to the PC bridge; false without a link or when the write fails. */

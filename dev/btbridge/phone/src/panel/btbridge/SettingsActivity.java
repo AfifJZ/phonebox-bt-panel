@@ -389,8 +389,9 @@ public class SettingsActivity extends Activity {
         TextView up = summary(this, "");
         page.addView(row(this, 0xFF8E8E93, "◷", "Up time", up, null));
         header(this, page, "Panel");
-        page.addView(row(this, 0xFF2DD4BF, "P", "Panel settings " + version(getPackageName()), summary(this, "PhoneBox " + version(Lockdown.PHONEBOX)
-                + " · " + (Lockdown.isOwner(this) ? "device owner" : "not device owner")), null));
+        page.addView(linkRow(this, 0xFF2DD4BF, "P", "Panel settings " + version(getPackageName()), "PhoneBox " + version(Lockdown.PHONEBOX)
+                + " · " + (Lockdown.isOwner(this) ? "device owner" : "not device owner"),
+                v -> startActivity(new Intent(this, MainActivity.class))));
         header(this, page, "More");
         page.addView(linkRow(this, 0xFF8E8E93, "…", "All specs", "In MIUI's My device", v -> launch(action(Settings.ACTION_DEVICE_INFO_SETTINGS))));
         page.addView(linkRow(this, 0xFF5AC8FA, "S", "Storage", "In MIUI's storage settings", v -> launch(action(Settings.ACTION_INTERNAL_STORAGE_SETTINGS))));

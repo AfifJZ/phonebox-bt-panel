@@ -206,7 +206,7 @@ public class MainActivity extends Activity {
                     DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE);
                     try { dpm.reboot(Lockdown.admin(this)); } catch (Exception ignored) { }
                 }).setNegativeButton("Cancel", null).show()));
-        col.addView(linkRow(0xFF0D84FF, "⚙", "All settings (landscape)", "MIUI's whole menu, side by side",
+        col.addView(linkRow(0xFF0D84FF, "⚙", "Settings", "The panel's landscape Settings: MIUI's menu, side by side",
                 v -> open(new Intent(this, SettingsActivity.class))));
         col.addView(linkRow(0xFF8E8E93, "⚙", "MIUI Settings", "The phone's own Settings app (upright with auto-rotate)",
                 v -> open(new Intent(Settings.ACTION_SETTINGS))));

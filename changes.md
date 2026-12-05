@@ -396,6 +396,25 @@ Battery saver → PhoneBox → No restrictions, plus Autostart on, for a setting
 - Panel settings 1.24: "Volume" quick tile (VolumeTile.java, res/drawable/ic_tile_volume.xml). MIUI has no volume
   slider in its pull-down; a tap closes it and opens MIUI's own volume slider for the phone's media volume.
 
+## Panel's own Control center (2026-12-05, Panel settings 1.25)
+- MIUI 12.0 won't drop Wi-Fi / Mobile data from its Control center or add a volume slider, so the user chose a copy
+  (ControlCenter.java, an accessibility service only to draw above the status bar; reads nothing on screen).
+  Colours and sizes from MiuiSystemUI.apk's qs_control_* resources (night values); background #6E6E6E, the grey of
+  MIUI's own notification shade on this phone.
+- Open: swipe down on the right half of the top edge (a 16 dp strip; MIUI's pull-down keeps the left half for
+  notifications). Close: tap beside the tiles or swipe up.
+- Right: Bluetooth (turning it off ends the PC link, so a second tap within 3 s), Flashlight, brightness slider with
+  "A" (auto), media volume slider with mute. Left: Lock orientation, Mute, Reading mode, Dark mode, Lock, Screenshot,
+  Battery saver, Settings (the panel's landscape Settings). A small gear at the top right opens official MIUI
+  Settings.
+- Enabled by BridgeService (adds `panel.btbridge/panel.btbridge.ControlCenter` to `enabled_accessibility_services`,
+  sets `accessibility_enabled 1`). Grants: `adb shell appops set panel.btbridge WRITE_SETTINGS allow`,
+  `adb shell cmd notification allow_dnd panel.btbridge`.
+- The landscape Settings is now named "Settings" with a teal gear icon (ic_settings_app.xml; MIUI's keeps its grey
+  one); its My device > Panel settings row opens Panel settings.
+- Undo: remove the component from `enabled_accessibility_services` (and the service from the manifest, or BridgeService
+  adds it back).
+
 ## Accounts
 A Google and a Mi account were signed in to enable "Install via USB". Device-owner (full kiosk lock)
 needs zero accounts: sign out of both before `dpm set-device-owner`.

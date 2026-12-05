@@ -31,8 +31,8 @@ Payload is at most 8192 bytes.
 | 9    | NOTE  | PC→phone  | 0      | UTF-8 JSON note for the phone's note card: `{source, kind, session, sessionId, text, at}` or `{clear: sessionId}` |
 | 10   | APPROVALS | PC→phone | 0   | UTF-8 JSON `{"agent":true,"now":ms,"items":[...]}` (GET /api/approvals, details cut at 4000 chars) or `{"agent":false}` when PhoneBox does not answer |
 | 11   | DECIDE | phone→PC | 0      | UTF-8 JSON `{"id","decision","value"}`: the phone's answer to a waiting request |
-| 13   | OPEN_APP | PC→phone | 0    | UTF-8 JSON `{"app": "settings" \| "security"}`: a tap on PhoneBox's Phone page; the phone opens that app (nothing else) |
 | 12   | PANEL | both      | 0      | UTF-8 JSON `{"rotate": bool}`: phone→PC sets PhoneBox's page rotation (Control center "Auto swipe"); PC→phone reports it |
+| 13   | OPEN_APP | PC→phone | 0    | UTF-8 JSON `{"app": "settings" \| "security"}`: a tap on PhoneBox's Phone page; the phone opens that app (nothing else) |
 
 - NOTE: the hook script `dev\claude-hooks\phone-notify.ps1` leaves notes on the agent as pushed values
   `phone_note_*`; the PC bridge polls GET /api/push every 2 s, sends them oldest first and deletes each one sent.

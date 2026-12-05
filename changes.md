@@ -454,7 +454,7 @@ Battery saver → PhoneBox → No restrictions, plus Autostart on, for a setting
   them all only on reconnect). Three PhoneBox shortcuts take a number (PhoneBox appends it as an argument):
   laptop-open N (--open), laptop-pick N (--pick), phone-app 0|1 (--phone-app: the bridge sends OPEN_APP frame 13 to
   the phone, which opens Panel settings or MIUI Security; a Custom HTML page can't open phone apps itself). Commands
-  reach the running bridge on the pipe \.\pipe\PhoneBoxBtBridge. The 144 pcapp-* shortcuts are gone.
+  reach the running bridge on the pipe \\.\pipe\PhoneBoxBtBridge. The 144 pcapp-* shortcuts are gone.
 - Set up by dev\phone-page.py. Checked on the PC: open (Calculator), pick on / off, phone-app frame sent.
 - Fixed on the way: the first build took the bridge's own `--phone <address>` argument for the new command and quit
   at start (link down for a minute); the command is `--phone-app` now.

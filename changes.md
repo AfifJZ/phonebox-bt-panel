@@ -384,12 +384,15 @@ Battery saver → PhoneBox → No restrictions, plus Autostart on, for a setting
   needs /r:System.Drawing.dll.
 - MIUI status bar: `settings put secure icon_blacklist rotate,headset,airplane,clock` (aeroplane icon hidden; the
   expanded pull-down keeps MIUI's own date/time header).
-- MIUI's newer Control center (`settings put system use_control_panel 1`) was tried: notifications on a separate
-  swipe, its tile list stored inside SystemUI (not editable from outside; it brought back Mobile data, Wi-Fi,
-  Aeroplane, Location, Scanner), and no volume slider. Back to the classic pull-down (`use_control_panel 0`).
-- Classic pull-down tiles: bt, autobrightness, custom(panel.btbridge/.VolumeTile), rotation, flashlight, mute,
-  papermode, night, screenlock, screenshot, batterysaver, edit (DND removed; no data, Wi-Fi, aeroplane, location).
-  `adb shell "settings put secure sysui_qs_tiles '...'"` (quote it: the device shell trips on the parentheses).
+- MIUI Control center chosen by the user (`settings put system use_control_panel 1`): swipe down on the right =
+  Control center, on the left = notifications. It reads `sysui_qs_tiles` when the value changes while it is active
+  (MIUI also has `sysui_qs_old_mode_tiles`); its four big tiles (Mobile data, Wi-Fi, Bluetooth, Flashlight) are fixed
+  in MIUI 12.0 and can't be replaced. Auto brightness is the "A" button beside the brightness slider.
+- Tiles: `adb shell "settings put secure sysui_qs_tiles 'bt,flashlight,custom(panel.btbridge/.VolumeTile),
+  autobrightness,rotation,mute,papermode,night,screenlock,screenshot,batterysaver,edit'"` (one line; quote it: the
+  device shell trips on the parentheses). Grid: Volume, Lock orientation, Mute, Reading mode, Dark mode, Lock,
+  Screenshot, Battery saver. Removed: DND, aeroplane, location, scanner, ultra battery saver, vibrate, sharing.
+  Undo: `use_control_panel 0` for the classic pull-down.
 - Panel settings 1.24: "Volume" quick tile (VolumeTile.java, res/drawable/ic_tile_volume.xml). MIUI has no volume
   slider in its pull-down; a tap closes it and opens MIUI's own volume slider for the phone's media volume.
 

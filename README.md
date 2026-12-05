@@ -7,8 +7,8 @@ Bluetooth link to the PC instead of a cable or Wi-Fi.
 - `changes.md` — everything changed on the phone and the PC, with undo commands. Start here.
 - `dev/btbridge/` — the Bluetooth bridge (`PROTOCOL.md`):
   - `phone/` — "Panel settings" Android app (package `panel.btbridge`): RFCOMM link, lockdown, camera band, idle and
-    offline clock, agent note cards, agent-coloured approval cards; MIUI-style settings screen. Build: `phone\build.ps1` (needs a JDK and `dev\android-sdk`
-    with build-tools 34 and platform 29; the SDK is not in git). `phone\btbridge.keystore` signs the app: the
+    offline clock, agent note cards, agent-coloured approval cards; MIUI-style settings screen. Build:
+    `phone\build.ps1` (needs a JDK and `dev\android-sdk` with build-tools 34 and platform 29; the SDK is not in git). `phone\btbridge.keystore` signs the app: the
     device-owner app can only be updated with this same key, so keep it.
   - `pc/` — `PhoneBoxBtBridge.cs` (compile:
     `csc /nologo /target:winexe /platform:x64 /optimize+ /r:System.Web.Extensions.dll /out:out\PhoneBoxBtBridge.exe PhoneBoxBtBridge.cs`),
@@ -18,6 +18,5 @@ Bluetooth link to the PC instead of a cable or Wi-Fi.
 - `dev/restore-finddevice.sh`, `dev/remove-round3.sh` — phone recovery and debloat records.
 - `design/` — screenshots of the panel pages.
 
-Installing an app update on the phone (locked kiosk):
-`adb shell am start -f 0x20000000 -n panel.btbridge/.MainActivity --es maintenance on`, then
-`adb install -r -t phone\out\btbridge.apk`.
+Installing an app update on the phone (USB debugging on: Settings > Additional settings > Developer options):
+`adb install -r -t dev\btbridge\phone\out\btbridge.apk`.

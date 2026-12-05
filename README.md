@@ -14,6 +14,12 @@ Bluetooth link to the PC instead of a cable or Wi-Fi.
   - `pc/` — `PhoneBoxBtBridge.cs` (compile:
     `pc\build.ps1`, which runs the csc that comes with Windows),
     `deploy.ps1` installs it with the hook script into `%LOCALAPPDATA%\PhoneBox\bt-bridge` and restarts it.
+- `dev/setup/setup-laptop.ps1` — sets up another laptop for the panel in one go: PhoneBox (installed with its own
+  setup if missing), the Bluetooth bridge, the pages / tiles / shortcuts from `dev/setup/panel-profile.json`, LAN on
+  8766, the Claude Code / Codex hooks, and points the phone (on USB) at that laptop. Run it from a normal PowerShell
+  window on the new laptop, in a clone of this repository: `powershell -ExecutionPolicy Bypass -File dev\setup\setup-laptop.ps1`.
+  `-Export` (on the laptop the panel works with) refreshes panel-profile.json after the panel changed; `-PhoneOnly`
+  moves the phone to the laptop it runs on. The phone links to one laptop at a time.
 - `dev/claude-hooks/phone-notify.ps1` — Claude Code / Codex hook: the agent's message as a card on the phone.
 - `dev/clock-tile.html`, `dev/media-tile.html` — PhoneBox Custom HTML widgets for the Home clock and Now playing.
 - `dev/stats-tile.html`, `dev/home-stats.py` — Home's CPU / GPU / RAM / NETWORK row, whose readings drop to 0 when no

@@ -6,6 +6,9 @@
 # then (re)starts the bridge. PhoneBox's uninstaller removes that folder as well: the bridge only serves PhoneBox.
 # Run it outside the Claude desktop app (its writes to AppData are redirected into its own package), for example
 # from a normal PowerShell window: powershell -ExecutionPolicy Bypass -File deploy.ps1
+# -Phone AA:BB:CC:DD:EE:FF  only that paired phone may connect (the shortcut's arguments become --phone ... --agent-port 8766);
+#                           without it the shortcut keeps its arguments, or gets --agent-port 8766 (any paired phone)
+param([string]$Phone)
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $dest = Join-Path $env:LOCALAPPDATA 'PhoneBox\bt-bridge'
@@ -14,7 +17,7 @@ try {
     $lnkPath = Join-Path ([Environment]::GetFolderPath('Startup')) 'PhoneBox BT Bridge.lnk'
     $shell = New-Object -ComObject WScript.Shell
     $lnk = $shell.CreateShortcut($lnkPath)
-    $arguments = if ($lnk.Arguments) { $lnk.Arguments } else { '--agent-port 8766' }
+    $arguments = if ($Phone) { "--phone $Phone --agent-port 8766" } elseif ($lnk.Arguments) { $lnk.Arguments } else { '--agent-port 8766' }
 
     New-Item -ItemType Directory -Force $dest | Out-Null
     Get-Process PhoneBoxBtBridge -ErrorAction SilentlyContinue | Stop-Process -Force

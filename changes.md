@@ -586,6 +586,28 @@ Battery saver → PhoneBox → No restrictions, plus Autostart on, for a setting
 - Android SDK for phone builds downloaded again into devndroid-sdk (build-tools_r34-windows.zip, platform-29_r05.zip
   from dl.google.com, SHA-1 checked against Google's repository2-3.xml); not in git.
 
+## Setup script for another laptop (2026-12-05)
+- dev\setup\setup-laptop.ps1 (PowerShell only; the JSON work is a small C# class it compiles, as PowerShell's wrapped objects
+  can't be written back by the serializer). On the new laptop, from a normal PowerShell window, phone on USB:
+  1. PhoneBox 0.10.11: left alone when it answers; started if installed; else PhoneBox's own setup.ps1 from the v0.10.11
+     tag (it checks the zip's SHA-256 and installs the phone app over USB).
+  2. Bridge: btbridge\pc\build.ps1, then deploy.ps1 -Phone 74:15:75:00:29:35 (new parameter: the shortcut's arguments).
+  3. PhoneBox settings from dev\setup\panel-profile.json: pages (all tiles inline), shortcuts ({BRIDGE_EXE} -> that
+     laptop's bridge), display, night, weather, codexBar, claude (without extraCredentialDirs); LAN on 8766, PhoneBox
+     restarted when that changed. Settings before: dev\setup\backup-settings-<time>.json (not in git).
+  4. Hooks: PhoneBox's POST /api/claude/hook and /api/codex/hook, and the phone-notify.ps1 entries in
+     ~/.claude/settings.json and ~/.codex/hooks.json when missing (*.panel-setup.bak once before).
+  5. Phone: adb (PATH, Android SDK, WinGet platform-tools or scrcpy) tells it the laptop's Bluetooth address (from the
+     Bluetooth PAN adapter); once PhoneBox on the phone shows that laptop's panel, the phone's USB serial goes into
+     ignoredDeviceSerials.
+  Then it lists what is left by hand (Bluetooth pairing if missing, PhoneBox's host 127.0.0.1, Codex /hooks trust).
+- panel-profile.json exported from this laptop (`-Export`): 10 pages, 10 shortcuts, no tokens or passwords; pages equal
+  to the live ones. Re-export after changing the panel.
+- Tested here, run as a one-time task outside the Claude app with -Yes: every step ran and changed nothing but the
+  bridge restart (link back in about 2 s) and the phone opening Panel settings (the address step); hook groups in
+  ~/.claude/settings.json unchanged (PhoneBox's own hook install rewrites the file, keeping settings.json.phonebox.bak).
+  Not tested on a second laptop.
+
 ## Accounts
 A Google and a Mi account were signed in to enable "Install via USB". Device-owner (full kiosk lock)
 needs zero accounts: sign out of both before `dpm set-device-owner`.

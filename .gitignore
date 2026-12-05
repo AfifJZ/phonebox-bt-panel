@@ -4,3 +4,5 @@ dev/android-sdk/
 **/out/
 # logs
 *.log
+# PhoneBox settings saved by dev/setup/setup-laptop.ps1 before it changes them
+dev/setup/backup-settings-*.json

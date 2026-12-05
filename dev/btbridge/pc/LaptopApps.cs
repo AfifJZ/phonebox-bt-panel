@@ -6,9 +6,11 @@
 //   PhoneBoxBtBridge.exe --choose    a window on the PC to choose the apps (Start menu: "Panel laptop apps")
 // PhoneBox passes N as the last argument (a shortcut whose value has a range). The running bridge keeps the list in
 // laptop-apps.json, the chosen apps (their AppIDs) in laptop-chosen.json, both next to the exe, and pushes
-// "laptop_apps" to the agent: {"apps":[name...],"shown":[index...],"chunks":K}, and the icons (PNG data URLs, in list
-// order) in "laptop_icons_0".."laptop_icons_K-1" as {"from":first index,"i":[...]}: the agent takes at most 64 KB a
-// pushed value. Commands from other
+// "laptop_apps" to the agent: {"apps":[name...],"shown":[index...],"chunks":K}, and the icons of the shown apps only
+// (PNG data URLs) in "laptop_icons_0".."laptop_icons_K-1" as {"idx":[index...],"i":[icon...]}: the agent takes at most
+// 64 KB a pushed value, and pushed values of some 500 KB in all stopped every pushed value reaching the phone (cover,
+// battery), so the icons are kept to the shown apps and IconBudget in all; the phone draws a letter for the others.
+// Commands from other
 // processes reach it on the named pipe \\.\pipe\PhoneBoxBtBridge ("reload", "phone N"); only this user may write it.
 using System;
 using System.Collections.Generic;
@@ -35,7 +37,7 @@ namespace PanelBridge
     static class LaptopApps
     {
         const string PipeName = "PhoneBoxBtBridge";
-        const int IconPx = 48, ChunkChars = 60000;
+        const int IconPx = 48, ChunkChars = 60000, IconBudget = 150000;
         static readonly AutoResetEvent Reload = new AutoResetEvent(false);
         // Start menu entries that are not apps to open: documents, links, tools of other apps, duplicate variants
         static readonly HashSet<string> Skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
@@ -137,8 +139,8 @@ namespace PanelBridge
 
         /// <summary>
         /// Every 10 minutes, and at once after a pick: reads the Start menu apps (new ones get their icon), keeps the list
-        /// in laptop-apps.json and pushes "laptop_apps" when it or the chosen apps changed. Icons of every app go with it,
-        /// so the phone's edit mode shows them too; only what changed is pushed again.
+        /// in laptop-apps.json and pushes "laptop_apps" when it or the chosen apps changed, with the shown apps' icons
+        /// (at most IconBudget characters in all); only what changed is pushed again.
         /// </summary>
         static void Keep()
         {
@@ -156,26 +158,29 @@ namespace PanelBridge
                     if (!File.Exists(ChosenPath)) WriteChosen(apps.Where(a => a.Name == "Brave").Select(a => a.Id).ToList());
                     var chosen = new HashSet<string>(ReadChosen());
 
-                    // the icons in chunks of at most ChunkChars, in list order
+                    // the shown apps' icons, in chunks of at most ChunkChars, IconBudget in all
                     var values = new Dictionary<string, string>();
-                    int from = 0, k = 0;
-                    while (from < apps.Count)
+                    var shownIdx = Enumerable.Range(0, apps.Count).Where(i => chosen.Contains(apps[i].Id)).ToList();
+                    int k = 0, total = 0;
+                    var idx = new List<int>(); var part = new List<string>(); int size = 0;
+                    Action flush = () =>
                     {
-                        var part = new List<string>();
-                        int size = 0;
-                        while (from + part.Count < apps.Count)
-                        {
-                            string icon = icons[apps[from + part.Count].Id] ?? "";
-                            if (part.Count > 0 && size + icon.Length + 3 > ChunkChars) break;
-                            part.Add(icon.Length + 30 > ChunkChars ? "" : icon);
-                            size += icon.Length + 3;
-                        }
-                        values["laptop_icons_" + k++] = json.Serialize(new Dictionary<string, object> { { "from", from }, { "i", part } });
-                        from += part.Count;
+                        if (idx.Count == 0) return;
+                        values["laptop_icons_" + k++] = json.Serialize(new Dictionary<string, object> { { "idx", idx.ToList() }, { "i", part.ToList() } });
+                        idx.Clear(); part.Clear(); size = 0;
+                    };
+                    foreach (int i in shownIdx)
+                    {
+                        string icon = icons[apps[i].Id];
+                        if (string.IsNullOrEmpty(icon) || icon.Length + 30 > ChunkChars) continue;
+                        if (total + icon.Length > IconBudget) break; // the rest get a letter on the phone
+                        if (size + icon.Length + 8 > ChunkChars) flush();
+                        idx.Add(i); part.Add(icon); size += icon.Length + 8; total += icon.Length;
                     }
+                    flush();
                     values["laptop_apps"] = json.Serialize(new Dictionary<string, object> {
                         { "apps", apps.Select(a => a.Name).ToList() },
-                        { "shown", Enumerable.Range(0, apps.Count).Where(i => chosen.Contains(apps[i].Id)).ToList() },
+                        { "shown", shownIdx },
                         { "chunks", k } });
 
                     int sent = 0;

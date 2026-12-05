@@ -1,7 +1,8 @@
 <!-- PhoneBox Custom HTML widget: the whole Phone page (12 x 6, no card). Top left "Phone" (the panel's Settings, MIUI
      Security) inside a line that turns under it; "Laptop" fills the rest, round it: the PC's apps chosen to show, with
      their own icons. Data: pushed values from the PC bridge (LaptopApps.cs): "laptop_apps" {apps:[name], shown:[index],
-     chunks:K} and "laptop_icons_0".."K-1" {from, i:[PNG data URL]}. Taps run PhoneBox shortcuts with a number:
+     chunks:K} and "laptop_icons_0".."K-1" {idx:[index], i:[PNG data URL]}: icons of the shown apps only (the others
+     get a letter in Choose mode). Taps run PhoneBox shortcuts with a number:
      laptop-open N, laptop-pick N (edit mode: show / hide), phone-app 0|1 (the PC bridge sends it back to the phone,
      which opens it: this sandbox can't open phone apps itself). -->
 <style>
@@ -126,9 +127,9 @@
     var ic = [];
     for (var k = 0; k < (la.chunks || 0); k++) {
       var c = items['laptop_icons_' + k] && items['laptop_icons_' + k].data;
-      if (c && c.i) for (var j = 0; j < c.i.length; j++) ic[c.from + j] = c.i[j];
+      if (c && c.i && c.idx) for (var j = 0; j < c.i.length; j++) ic[c.idx[j]] = c.i[j];
     }
-    var next = JSON.stringify([la.apps, la.shown]) + ic.length;
+    var next = JSON.stringify([la.apps, la.shown, la.chunks]) + ic.filter(Boolean).length;
     if (next === sig) return; // nothing new for this page: keep the screen (and its scroll) as it is
     sig = next; names = la.apps; shown = (la.shown || []).slice(); icons = ic;
     render();

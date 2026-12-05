@@ -484,6 +484,15 @@ Battery saver → PhoneBox → No restrictions, plus Autostart on, for a setting
 - The link stays Bluetooth only (user restated): the "Wi-Fi connection" dialog seen once is PhoneBox's own, its
   address 127.0.0.1 is the Bluetooth bridge; it was cancelled, nothing changed.
 
+## Cover stuck on the music note (2026-12-05)
+- YouTube Music (Brave web app) showed the note placeholder, and the Home clock's battery stopped updating too. The
+  cover was there (PhoneBox art 15, pushed as media_art); the 544 KB of laptop app icons (laptop_icons_0..9) had
+  stopped every pushed value from reaching the phone (with them deleted, cover and battery came at once).
+- Fix: the bridge pushes icons only for the apps shown on the Phone page, at most 150 KB in all (now 5 KB); in Choose
+  mode the others get a letter (the PC's "Panel laptop apps" window still shows every icon). Chunk format
+  {"idx":[index],"i":[icon]}. The cover works for any player that gives Windows one (PhoneBox /api/art); one that
+  gives none keeps the note.
+
 ## Accounts
 A Google and a Mi account were signed in to enable "Install via USB". Device-owner (full kiosk lock)
 needs zero accounts: sign out of both before `dpm set-device-owner`.

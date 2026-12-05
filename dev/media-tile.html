@@ -118,3 +118,39 @@
     audio.volume = target; audio.muted = false; render();
   };
 </script>
+<script>
+  // PhoneBox's wrap-around swipe between its first and last page (Home and Application), which PhoneBox can't see
+  // inside this frame: its own tiles get it, Custom HTML tiles did not. Same rule as PhoneBox's: under 0.7 s, at least
+  // 40 px, mostly sideways. Only the way off the end (Home, swipe right: Application); the other way the pager turns the page by itself.
+  (function (dir, page) {
+    var on = false, x0, y0, t0, x, y;
+    // something that scrolls sideways (the letter chips) keeps the swipe for itself
+    function sideways(el) {
+      for (; el && el.nodeType === 1 && el !== document.body; el = el.parentElement) {
+        var o = getComputedStyle(el).overflowX;
+        if ((o === 'auto' || o === 'scroll') && el.scrollWidth > el.clientWidth) return true;
+      }
+      return false;
+    }
+    addEventListener('touchstart', function (e) {
+      on = e.touches.length === 1 && !sideways(e.target);
+      if (on) { x = x0 = e.touches[0].clientX; y = y0 = e.touches[0].clientY; t0 = Date.now(); }
+    }, { passive: true });
+    addEventListener('touchmove', function (e) {
+      if (!on) return;
+      if (e.touches.length !== 1) { on = false; return; }
+      x = e.touches[0].clientX; y = e.touches[0].clientY;
+    }, { passive: true });
+    function end() {
+      if (!on) return;
+      on = false;
+      var dx = x - x0, dy = y - y0;
+      if (Date.now() - t0 < 700 && dx * dir >= 40 && Math.abs(dx) > Math.abs(dy) * 1.3) phonebox.goto(page);
+    }
+    addEventListener('touchend', function (e) {
+      if (on && e.changedTouches.length === 1) { x = e.changedTouches[0].clientX; y = e.changedTouches[0].clientY; }
+      end();
+    }, { passive: true });
+    addEventListener('touchcancel', end, { passive: true }); // some WebViews end a swipe this way (PhoneBox #651)
+  })(1, 'phone');
+</script>

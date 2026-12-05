@@ -406,10 +406,17 @@ namespace PanelBridge
                 LaptopApps.Start(() => _current);
                 ThreadPool.QueueUserWorkItem(_ => NotifHistory.Push());
                 Notifications.Start(() => _current);
+                string lastError = null;
                 while (true)
                 {
-                    try { Serve(phone, agentPort); }
-                    catch (Exception e) { Log.Write("server: " + e.Message + "; retry in 5 s"); }
+                    try { Serve(phone, agentPort); lastError = null; Thread.Sleep(1000); continue; } // listen again (see Serve)
+                    catch (Exception e)
+                    {
+                        // while the laptop's Bluetooth is off this fails every 5 s: logged once, not each time
+                        if (e.Message != lastError) Log.Write("server: " + e.Message + "; retry every 5 s");
+                        lastError = e.Message;
+                        _listenedAgain = false; // the next listener that works is logged
+                    }
                     Thread.Sleep(5000);
                 }
             }
@@ -741,6 +748,19 @@ namespace PanelBridge
             }
         }
 
+        /// <summary>
+        /// With no link for this long the listener and its SDP record are made again. Turning the laptop's Bluetooth off
+        /// and on (or the adapter resetting) drops the SDP record without a word to the listener, which then waits for
+        /// ever while the phone's service lookup finds nothing. Making it again is cheap; the phone retries every 15 s at most.
+        /// </summary>
+        const int ListenAgainMs = 20000;
+        /// <summary>Whether the last listener was made again for a missing link: its "listening" line is not logged again.</summary>
+        static bool _listenedAgain;
+
+        /// <summary>
+        /// Listens for the phone and runs each link. Returns (to be called again) after ListenAgainMs without a link;
+        /// throws when the radio can't be used (Bluetooth off).
+        /// </summary>
         static void Serve(ulong? phone, int agentPort)
         {
             using (var server = new Socket((AddressFamily)BthEndPoint.AF_BTH, SocketType.Stream, (ProtocolType)3))
@@ -751,13 +771,28 @@ namespace PanelBridge
                 server.Listen(2);
                 var local = (BthEndPoint)server.LocalEndPoint;
                 int err = Sdp.Set(ServiceId, local, "PhoneBox BT Bridge", false);
-                Log.Write("listening on RFCOMM channel " + local.Port + "; SDP register " + (err == 0 ? "ok" : "error " + err));
-                if (err != 0) throw new Exception("SDP registration failed (" + err + ")");
+                if (!_listenedAgain || err != 0)
+                    Log.Write("listening on RFCOMM channel " + local.Port + "; SDP register " + (err == 0 ? "ok" : "error " + err));
+                if (err != 0) { _listenedAgain = false; throw new Exception("SDP registration failed (" + err + ")"); }
                 try
                 {
+                    int linkSeen = Environment.TickCount;
                     while (true)
                     {
+                        if (!server.Poll(1000000, SelectMode.SelectRead)) // nobody connecting this second
+                        {
+                            var current = _current;
+                            if (current != null && !current.Closed) linkSeen = Environment.TickCount;
+                            else if (unchecked(Environment.TickCount - linkSeen) > ListenAgainMs)
+                            {
+                                if (!_listenedAgain) Log.Write("no link for " + ListenAgainMs / 1000 + " s: listening again every " + ListenAgainMs / 1000 + " s until the phone comes (a Bluetooth off/on loses the SDP record)");
+                                _listenedAgain = true;
+                                return;
+                            }
+                            continue;
+                        }
                         Socket bt = server.Accept();
+                        _listenedAgain = false;
                         var remote = bt.RemoteEndPoint as BthEndPoint;
                         string who = remote != null ? BthEndPoint.Format(remote.Address) : "?";
                         if (phone.HasValue && (remote == null || remote.Address != phone.Value))

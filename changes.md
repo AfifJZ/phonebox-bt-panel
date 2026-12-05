@@ -530,6 +530,31 @@ Battery saver → PhoneBox → No restrictions, plus Autostart on, for a setting
 - Phone app caches cleared (`pm trim-caches`); no stale PhoneBox copy in the Claude app's LocalCache.
 - Smoke test after: Control center opens / closes, phone-app opens Settings, Notifications page lists with icons.
 
+## Link back after the laptop's Bluetooth goes off and on; Home <-> Application swipe (2026-12-05)
+- Readings froze, then the "PC not connected" clock, and the link never came back by itself after the laptop's
+  Bluetooth was turned off and on (14:05; also what an adapter reset does). Cause: Windows drops the bridge's SDP record
+  with the radio, while the bridge's listener waits for ever; the phone's service lookup then finds nothing ("PC not
+  reachable (read failed ... ret: -1)" every 15 s; logcat: bt_sdp process_service_search_attr_rsp). A bridge restart
+  brought it back in 11 s.
+- Fix (PC bridge): with no link for 20 s the listener and its SDP record are made again, every 20 s until the phone
+  connects (log: "no link for 20 s: listening again ...", once per outage). While Bluetooth is off the listener can't be
+  made: logged once ("server: ...; retry every 5 s"), tried every 5 s. Deployed; link up in 1 s after the deploy.
+  Tested: laptop Bluetooth off/on at 14:34 -> link down 14:34:23, adapter back 14:34:32, listening again 14:34:42, link up 14:34:51 (28 s, no restart); panel stream live after.
+- Manual way back (old builds): `Stop-Process -Name PhoneBoxBtBridge -Force`, then start the Startup shortcut
+  "PhoneBox BT Bridge" (from a normal PowerShell window or Explorer, not from the Claude app).
+- Swipe: Home is the first page and Application the last; PhoneBox's wrap-around between them (a quick sideways swipe off
+  the end) is done by its own touch listeners, which never see touches inside a Custom HTML widget. Application is one
+  such widget and Home's top two tiles are too, so the wrap only worked from Home's CPU / GPU / RAM / network row.
+  The clock, Now playing and Phone page tiles now do the wrap themselves with PhoneBox's rule (under 0.7 s, at least
+  40 px, mostly sideways; a sideways-scrolling row keeps its swipe): Home, swipe right -> Application
+  (`phonebox.goto('phone')`); Application, swipe left -> Home (`goto('home')`). The other way the pager turns the page
+  as before. Put in with the new dev	iles.py (backup of the settings before in the scratchpad).
+- Tested on the phone with adb swipes: before, Application swipe left and Home clock swipe right did nothing; after, both
+  wrap, Now playing too, and a left swipe on the Home clock still goes to Notifications.
+- Also seen, not changed: the link dropped and came back within 1-2 s several times earlier today (bridge log "link
+  closed by phone" / "aborted by the software in your host machine"), each after up to 12 s without data, when the
+  readings freeze. Cause not found yet (the phone's log had rolled over).
+
 ## Accounts
 A Google and a Mi account were signed in to enable "Install via USB". Device-owner (full kiosk lock)
 needs zero accounts: sign out of both before `dpm set-device-owner`.

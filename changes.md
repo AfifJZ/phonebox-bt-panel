@@ -469,9 +469,12 @@ Battery saver → PhoneBox → No restrictions, plus Autostart on, for a setting
   "Allowed" to this desktop app) and sends each as a note card: app name, the app's own icon, the text, blue, "Laptop"
   tag; a newer one from the same app replaces the older. It turns Windows' Do not disturb on (quiet hours profile 1,
   priority only, through the shell's WNF state) at link up so no banners show on the desktop, and off at link down
-  only if it turned it on (file dnd-by-bridge next to the exe; a user's own Do not disturb is left alone). Toasts
-  stay in Windows' notification centre. Left out: Claude and ChatGPT/Codex toasts (their hooks' cards already come).
+  only if it turned it on (file dnd-by-bridge next to the exe; a user's own Do not disturb is left alone). Left out:
+  Claude and ChatGPT/Codex toasts (their hooks' cards already come).
   Checked: test toast from PowerShell appeared on the panel; Do not disturb read back as on.
+- Panel only (user's second test still showed on the laptop with priority only): Do not disturb is now alarms only
+  (profile 2: not even priority apps pop up), and each toast sent to the panel is removed from Windows' notification
+  centre. Third test: on the panel, gone from the notification centre, profile read back as 2.
 - PC bridge build: pc\build.ps1 (csc with Windows' own WinMetadata for the notification API).
 - Shortcuts page deleted with the 12 shortcuts only it used (Terminal, Files, VS Code, Browser, Spotify, Calculator,
   Settings, Snip, Task Manager, Mute, Screen Off, Lock); the media keys and the Phone page's three stay. Saved for a

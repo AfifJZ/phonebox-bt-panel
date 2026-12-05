@@ -1,8 +1,8 @@
 // Windows notifications go to the phone panel instead of the desktop while the phone is linked: every 1.5 s the bridge
 // reads the toasts in Windows' notification centre (UserNotificationListener; Windows answers "Allowed" for this
 // desktop app), sends each new one to the phone as a note card (NOTE frame, source "windows": the app's name and own
-// icon, the toast's text), and keeps Windows' Do not disturb on (priority only) so the desktop shows no banners; the
-// toasts stay in the notification centre. When the link drops, Do not disturb goes back off, only if the bridge turned
+// icon, the toast's text), then removes it from Windows' notification centre, and keeps Windows' Do not disturb on
+// (alarms only, so not even priority apps pop up) so the desktop shows nothing: the panel only. When the link drops, Do not disturb goes back off, only if the bridge turned
 // it on (a file next to the exe remembers that across restarts). Toasts of apps whose news already reaches the phone
 // (Claude, Codex: the agent hooks' note cards) are left out, so nothing comes twice.
 using System;
@@ -79,7 +79,9 @@ namespace PanelBridge
                                 { "session", "" }, { "sessionId", "win:" + (aumid.Length > 0 ? aumid : app) }, { "text", text },
                                 { "at", n.CreationTime.ToUnixTimeMilliseconds() } };
                             if (icon != null) note["icon"] = icon;
-                            if (l.SendNote(json.Serialize(note))) Log.Write("windows notification sent to the phone: " + app); // never its text
+                            if (!l.SendNote(json.Serialize(note))) continue;
+                            Log.Write("windows notification sent to the phone: " + app); // never its text
+                            try { listener.RemoveNotification(n.Id); } catch (Exception) { } // on the panel only
                         }
                         // the ids Windows still holds: keeps the set small
                         seen.IntersectWith(toasts.Select(n => n.Id));
@@ -135,13 +137,14 @@ namespace PanelBridge
                 if (on)
                 {
                     if (Profile() != 0) return; // the user's own Do not disturb: left as it is, and left on afterwards
-                    SetProfile(1);
+                    SetProfile(2);
                     File.WriteAllText(MarkPath, DateTime.Now.ToString("o"));
                     Log.Write("do not disturb on: Windows notifications go to the phone");
                 }
                 else if (File.Exists(MarkPath))
                 {
-                    if (Profile() == 1) SetProfile(0);
+                    int p = Profile();
+                    if (p == 1 || p == 2) SetProfile(0); // 1: set by an earlier bridge (priority only)
                     File.Delete(MarkPath);
                     Log.Write("do not disturb off: Windows notifications on the desktop again");
                 }

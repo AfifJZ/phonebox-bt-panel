@@ -22,9 +22,12 @@ Bluetooth link to the PC instead of a cable or Wi-Fi.
   `-Export` (on the laptop the panel works with) refreshes panel-profile.json after the panel changed; `-PhoneOnly`
   moves the phone to the laptop it runs on. The phone links to one laptop at a time.
 - `dev/claude-hooks/phone-notify.ps1` — Claude Code / Codex hook: the agent's message as a card on the phone.
-- `dev/clock-tile.html`, `dev/media-tile.html` — PhoneBox Custom HTML widgets for the Home clock and Now playing.
+- `dev/clock-tile.html`, `dev/media-tile.html` — PhoneBox Custom HTML widgets: the Home clock, and the media player
+  (Home's Now playing, and the Music page's bigger player).
 - `dev/stats-tile.html`, `dev/home-stats.py` — Home's CPU / GPU / RAM / NETWORK row, whose readings drop to 0 when no
   fresh data comes (`python -I dev\home-stats.py backup.json`, `--undo` for PhoneBox's own tiles).
+- `dev/music-page.py` — the Music page's player: the same as Home's (dev/media-tile.html), bigger (`--undo` for
+  PhoneBox's own media widget).
 - `dev/tiles.py` — puts the Custom HTML tiles' HTML from `dev/` into PhoneBox after an edit (clock, Now playing,
   Home row, Notifications, Phone page; only their HTML changes): `python -I dev	iles.py backup.json`.
 - `dev/notifs-page.py`, `dev/notifs-page-tile.html` — PhoneBox's Notifications page (the list lives in the PC
@@ -33,7 +36,6 @@ Bluetooth link to the PC instead of a cable or Wi-Fi.
   chosen laptop apps with their own icons round it (`python -I dev\phone-page.py backup.json`). The PC bridge
   (`pc\LaptopApps.cs`) lists the Start menu apps and pushes them; Start menu "Panel laptop apps" chooses them on the PC.
 - `dev/restore-finddevice.sh`, `dev/remove-round3.sh` — phone recovery and debloat records.
-- `design/` — screenshots of the panel pages.
 
 Installing an app update on the phone (USB debugging on: Settings > Additional settings > Developer options):
 `adb install -r -t dev\btbridge\phone\out\btbridge.apk`.

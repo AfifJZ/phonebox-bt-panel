@@ -1,4 +1,5 @@
-<!-- PhoneBox Custom HTML widget: "Now playing" for the Home page, replacing PhoneBox's own media tile.
+<!-- PhoneBox Custom HTML widget: "Now playing" for the Home page and the Music page, replacing PhoneBox's own media tile.
+     - On the Music page (a taller tile) it lays out bigger: the picture on top, the song and controls under it.
      - The cover fits its box whole (object-fit: contain: full width when wide, full height when tall), never cropped
        or stretched; a blurred copy of it fills the rest. The cover comes from the PC bridge as the pushed value
        "media_art" ({id, src: JPEG data URL}), as this sandbox can't load the agent's image address.
@@ -39,6 +40,27 @@
   .vol .bar { height: 1.6vh; }
   .vol .bar i { background: #2dd4bf; }
   .vol span { font-size: 4.4vh; color: #9fb0b6; min-width: 3ch; text-align: right; font-variant-numeric: tabular-nums; }
+  .ctl { display: contents; }
+  /* the Music page: a taller tile */
+  body.big { flex-direction: column; gap: 2.2vh; padding: 3vh 2.6vw; }
+  body.big .art { flex: 1 1 auto; align-self: stretch; height: auto; width: 100%; min-height: 0; aspect-ratio: auto; border-radius: 3vh; }
+  body.big .info { flex: 0 0 auto; gap: .9vh; }
+  body.big .src { font-size: 3.2vh; }
+  body.big .title { font-size: 5.2vh; -webkit-line-clamp: 1; }
+  body.big .artist { font-size: 3.6vh; }
+  body.big .bar { height: 1vh; }
+  body.big .times { font-size: 2.8vh; }
+  body.big .ctl { display: flex; align-items: center; gap: 3vw; }
+  body.big .row { flex: 0 0 auto; gap: 3vw; margin: 0; }
+  body.big button svg { width: 5.6vh; height: 5.6vh; }
+  body.big #prev, body.big #next { padding: 1.4vh; }
+  body.big button.pp { width: 9.5vh; height: 9.5vh; }
+  body.big button.pp svg { width: 4.8vh; height: 4.8vh; }
+  body.big .vol { flex: 1; }
+  body.big .vol svg { width: 4.4vh; height: 4.4vh; }
+  body.big .vol .track { padding: 1.6vh 0; }
+  body.big .vol .bar { height: 1.2vh; }
+  body.big .vol span { font-size: 3.2vh; }
 </style>
 <div class="art"><div class="bg" id="bg"></div><img id="img" alt="" hidden>
   <div class="note" id="note"><svg viewBox="0 0 24 24"><path d="M12 3v10.6A4 4 0 1 0 14 17V7h4V3z"/></svg></div></div>
@@ -48,6 +70,7 @@
   <div class="artist" id="artist"></div>
   <div class="bar" id="pos"><i id="posFill"></i></div>
   <div class="times"><span id="t0">0:00</span><span id="t1">0:00</span></div>
+  <div class="ctl">
   <div class="row">
     <button id="prev" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
     <button id="pp" class="pp" aria-label="Play or pause"><svg viewBox="0 0 24 24"><path id="ppIcon" d="M7 4v16l13-8z"/></svg></button>
@@ -57,6 +80,7 @@
       <svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4zM16 8.5a5 5 0 0 1 0 7l-1.4-1.4a3 3 0 0 0 0-4.2zM18.5 6a8.5 8.5 0 0 1 0 12l-1.4-1.4a6.5 6.5 0 0 0 0-9.2z"/></svg>
       <div class="track" id="volTrack"><div class="bar"><i id="volFill"></i></div></div>
       <span id="volText"></span>
+  </div>
   </div>
 </div>
 <script>
@@ -104,6 +128,11 @@
     $('t0').textContent = fmt(pos); $('t1').textContent = fmt(m.durMs);
   }
   setInterval(tick, 500);
+
+  // the Music page (a taller tile): the bigger layout
+  function layout() { document.body.classList.toggle('big', innerHeight > innerWidth * 0.6); }
+  addEventListener('resize', layout);
+  layout();
   // no state from the PC for 3 s (link down, PC asleep, agent stopped): nothing is shown as playing, the volume empties;
   // the next state brings them back
   setInterval(function () { if ((media || audio) && Date.now() - recv > 3000) { media = null; audio = null; render(); } }, 500);

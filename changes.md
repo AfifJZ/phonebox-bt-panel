@@ -645,6 +645,33 @@ Battery saver → PhoneBox → No restrictions, plus Autostart on, for a setting
   more scroll). The Phone box is 3 columns by 2 rows, so 6 apps sit beside it; icons 12.4vh, names 3.1vh, centred in
   their cells. Phone apps the same size. Checked on the phone (Choose mode: full rows of 9).
 
+## Music page: the Home player, bigger; live video preview tried and dropped (2026-12-05, Panel settings 1.33-1.34)
+- PhoneBox's own media widget on the Music page showed the raw source "BRAVE._CRX_AGIMNAKNMLDOOML.USERDATA". It is now the
+  same Custom HTML player as Home (dev\media-tile.html, id music-custom, x 0 y 0 w 8 h 6; set up by dev\music-page.py, the old
+  widget kept in dev\restore\music-media.json, --undo): the app's name ("Brave"), and on this taller tile a bigger layout -
+  the cover across the top (YouTube's thumbnail for a video), the song, the position, the controls and volume on one row.
+- Live video of the laptop's YouTube was built and tried, then removed at the user's request (no change to the laptop's
+  own settings, no lasting cost):
+  - Proven: a sandboxed Custom HTML tile may show an MJPEG stream from http://127.0.0.1 (served by the phone app), and
+    the whole path worked (PC bridge -> frames over the link -> phone -> Music page).
+  - But the video itself never came: PrintWindow of Brave's YouTube window gave the page with a blank blur where the
+    video is; a screen capture gives whatever covers the window; Windows.Graphics.Capture (stand-alone test, the window
+    behind the Claude app) delivered 1 frame in 6 s, again without the video, as Brave stops drawing a covered window,
+    and it added about 60 MB of memory. Live video would need Brave changed (no overlays, drawing covered windows).
+  - Removed again: VideoPreview.cs (PC), VideoServer.java (phone, 1.34), the frame types and the player's video code.
+
+## Clean-up after the video preview (2026-12-05)
+- Audit: no video code left (PC bridge, phone app 1.34, live tiles, setup profile; the phone listens only on 8766 and
+  8899); protocol frames 1-15 match the code on both sides; every shortcut and pushed value is in use.
+- Removed at the user's choice: the 3 PhoneBox firewall rules ("PhoneBox agent (Private, TCP 8766)" from the PAN days
+  and two Windows-made "phoneboxagent.exe" rules allowing any inbound TCP/UDP on Public networks; the bridge uses
+  loopback, which the firewall does not filter - if Windows asks to allow PhoneBox again, Cancel); the stale copy of
+  changes.md on the phone (/sdcard/Download/redmi9c-panel); the design/ screenshots (from before most changes; the
+  older notes above that point at design\current refer to them); local backups and logs in dev\setup and pc; the test
+  leftovers in the session's temp folder (194 MB: SDK zips, PhoneBox source copy, screenshots, test servers).
+- Kept at the user's choice: the hidden Focus and World pages; two unused constants in the phone app
+  (ControlCenter.UNAVAILABLE, Lockdown.PHONEBOX_MAIN) and the player tile's unused id "pos".
+
 ## Accounts
 A Google and a Mi account were signed in to enable "Install via USB". Device-owner (full kiosk lock)
 needs zero accounts: sign out of both before `dpm set-device-owner`.

@@ -53,11 +53,11 @@ final class NoteCard {
 
     static boolean showing() { return view != null; }
 
-    /** The agent's colour: Claude Code orange, Codex white, OpenCode violet, WorkBuddy green, others teal. */
+    /** The agent's colour: Claude Code orange, Codex white, OpenCode violet, WorkBuddy green, Windows blue, others teal. */
     static int accentFor(String source) {
         String s = source == null ? "" : source.toLowerCase();
         return s.contains("codex") ? CODEX : s.contains("claude") ? CLAUDE : s.contains("opencode") ? 0xFFA78BFA
-                : s.contains("workbuddy") ? 0xFF34D399 : OTHER;
+                : s.contains("workbuddy") ? 0xFF34D399 : s.contains("windows") ? 0xFF60A5FA : OTHER;
     }
 
     /** A NOTE frame's JSON (any thread). */
@@ -116,7 +116,8 @@ final class NoteCard {
         String source = n.optString("source", "claude");
         int accent = accentFor(source);
         boolean needs = "needs".equals(n.optString("kind"));
-        String agent = "codex".equals(source) ? "Codex" : "claude".equals(source) ? "Claude Code" : source;
+        boolean windows = "windows".equals(source); // a Windows notification from the laptop (PC bridge), not an agent
+        String agent = windows ? n.optString("app", "Laptop") : "codex".equals(source) ? "Codex" : "claude".equals(source) ? "Claude Code" : source;
         int screenW = c.getResources().getDisplayMetrics().widthPixels, screenH = c.getResources().getDisplayMetrics().heightPixels;
 
         // the dimmed panel around the card: a tap there closes the note
@@ -139,7 +140,9 @@ final class NoteCard {
         LinearLayout head = new LinearLayout(c);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(new LogoView(c, source, accent), new LinearLayout.LayoutParams(dp(c, 44), dp(c, 44)));
+        LogoView logo = new LogoView(c, source, accent);
+        logo.setIcon(n.optString("icon", ""));
+        head.addView(logo, new LinearLayout.LayoutParams(dp(c, 44), dp(c, 44)));
         LinearLayout names = new LinearLayout(c);
         names.setOrientation(LinearLayout.VERTICAL);
         names.setPadding(dp(c, 12), 0, dp(c, 10), 0);
@@ -147,7 +150,7 @@ final class NoteCard {
         line1.setOrientation(LinearLayout.HORIZONTAL);
         line1.setGravity(Gravity.CENTER_VERTICAL);
         line1.addView(text(c, agent, 19, accent, Typeface.create("sans-serif-medium", Typeface.BOLD)));
-        TextView chip = text(c, needs ? "Needs you" : "Finished", 12, needs ? BG : accent, Typeface.create("sans-serif-medium", Typeface.BOLD));
+        TextView chip = text(c, needs ? "Needs you" : windows ? "Laptop" : "Finished", 12, needs ? BG : accent, Typeface.create("sans-serif-medium", Typeface.BOLD));
         GradientDrawable chipBg = new GradientDrawable();
         chipBg.setCornerRadius(dp(c, 12));
         if (needs) chipBg.setColor(accent); else chipBg.setStroke(dp(c, 1), accent);
@@ -292,6 +295,16 @@ final class NoteCard {
         private final String source;
         private final int color;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private android.graphics.Bitmap icon; // a Windows app's own icon (PNG data URL from the PC), drawn instead
+
+        void setIcon(String dataUrl) {
+            int comma = dataUrl.indexOf(',');
+            if (!dataUrl.startsWith("data:image/") || comma < 0) return;
+            try {
+                byte[] b = android.util.Base64.decode(dataUrl.substring(comma + 1), android.util.Base64.DEFAULT);
+                icon = android.graphics.BitmapFactory.decodeByteArray(b, 0, b.length);
+            } catch (Exception ignored) { icon = null; }
+        }
 
         LogoView(Context c, String source, int color) {
             super(c);
@@ -301,7 +314,20 @@ final class NoteCard {
 
         @Override protected void onDraw(Canvas canvas) {
             float w = getWidth(), h = getHeight();
-            if ("claude".equals(source)) {
+            if (icon != null) {
+                float s = Math.min(w, h);
+                paint.setFilterBitmap(true);
+                canvas.drawBitmap(icon, null, new RectF((w - s) / 2, (h - s) / 2, (w + s) / 2, (h + s) / 2), paint);
+            } else if ("windows".equals(source)) {
+                // no icon: Windows' four panes
+                float s = Math.min(w, h) * 0.8f, g = s * 0.06f, x0 = (w - s) / 2, y0 = (h - s) / 2, q = (s - g) / 2;
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(color);
+                canvas.drawRect(x0, y0, x0 + q, y0 + q, paint);
+                canvas.drawRect(x0 + q + g, y0, x0 + s, y0 + q, paint);
+                canvas.drawRect(x0, y0 + q + g, x0 + q, y0 + s, paint);
+                canvas.drawRect(x0 + q + g, y0 + q + g, x0 + s, y0 + s, paint);
+            } else if ("claude".equals(source)) {
                 int cols = ROBOT[0].length(), rows = ROBOT.length;
                 float cell = Math.min(w / cols, h / rows);
                 float x0 = (w - cell * cols) / 2, y0 = (h - cell * rows) / 2;

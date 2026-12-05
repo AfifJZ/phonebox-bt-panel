@@ -460,6 +460,25 @@ Battery saver → PhoneBox → No restrictions, plus Autostart on, for a setting
   at start (link down for a minute); the command is `--phone-app` now.
 - Undo: PhoneBox Phone page back to the phoneapps widget (see the section before), delete the three shortcuts.
 
+## Control center closes properly, Windows notifications on the panel, Shortcuts page deleted (2026-12-05, 1.28-1.29)
+- Bug: the Control center could only be closed by a swipe up on the thin strip below its tiles, so it looked stuck.
+  Now (1.28) a swipe up anywhere closes it (over the tiles too; sliders keep their own drags), a tap beside the tiles
+  closes it, it closes itself after 30 s untouched, and when another app comes to the front.
+- Windows notifications go to the panel instead of the desktop while the phone is linked (PC bridge
+  pc\Notifications.cs, phone 1.29): the bridge reads new toasts every 1.5 s (UserNotificationListener: Windows answers
+  "Allowed" to this desktop app) and sends each as a note card: app name, the app's own icon, the text, blue, "Laptop"
+  tag; a newer one from the same app replaces the older. It turns Windows' Do not disturb on (quiet hours profile 1,
+  priority only, through the shell's WNF state) at link up so no banners show on the desktop, and off at link down
+  only if it turned it on (file dnd-by-bridge next to the exe; a user's own Do not disturb is left alone). Toasts
+  stay in Windows' notification centre. Left out: Claude and ChatGPT/Codex toasts (their hooks' cards already come).
+  Checked: test toast from PowerShell appeared on the panel; Do not disturb read back as on.
+- PC bridge build: pc\build.ps1 (csc with Windows' own WinMetadata for the notification API).
+- Shortcuts page deleted with the 12 shortcuts only it used (Terminal, Files, VS Code, Browser, Spotify, Calculator,
+  Settings, Snip, Task Manager, Mute, Screen Off, Lock); the media keys and the Phone page's three stay. Saved for a
+  restore in dev\restore\shortcuts-page.json.
+- The link stays Bluetooth only (user restated): the "Wi-Fi connection" dialog seen once is PhoneBox's own, its
+  address 127.0.0.1 is the Bluetooth bridge; it was cancelled, nothing changed.
+
 ## Accounts
 A Google and a Mi account were signed in to enable "Install via USB". Device-owner (full kiosk lock)
 needs zero accounts: sign out of both before `dpm set-device-owner`.

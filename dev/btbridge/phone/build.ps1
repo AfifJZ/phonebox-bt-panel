@@ -20,7 +20,7 @@ $classes = Get-ChildItem "$out\classes" -Recurse -Filter *.class | ForEach-Objec
 Run (Join-Path $bt 'd8.bat') (@('--release', '--min-api', '29', '--lib', $jar, '--output', "$out\dex") + $classes)
 Run (Join-Path $bt 'aapt2.exe') @('compile', '--dir', (Join-Path $here 'res'), '-o', "$out\res.zip")
 Run (Join-Path $bt 'aapt2.exe') @('link', '-o', "$out\base.apk", '-I', $jar, '--manifest', (Join-Path $here 'AndroidManifest.xml'),
-    '--min-sdk-version', '29', '--target-sdk-version', '29', '--version-code', '28', '--version-name', '1.27', "$out\res.zip")
+    '--min-sdk-version', '29', '--target-sdk-version', '29', '--version-code', '30', '--version-name', '1.29', "$out\res.zip")
 
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 $zip = [System.IO.Compression.ZipFile]::Open("$out\base.apk", 'Update')

@@ -36,7 +36,9 @@ Payload is at most 8192 bytes.
 
 - NOTE: the hook script `dev\claude-hooks\phone-notify.ps1` leaves notes on the agent as pushed values
   `phone_note_*`; the PC bridge polls GET /api/push every 2 s, sends them oldest first and deletes each one sent.
-  `source` is claude | codex (colour and logo), `kind` finished | needs.
+  `source` is claude | codex (colour and logo), `kind` finished | needs. The PC bridge also sends Windows
+  notifications as notes while linked: `{source: "windows", kind: "info", app, sessionId: "win:<AppUserModelId>",
+  text, at, icon: PNG data URL}` (pc\Notifications.cs), drawn in blue with the app's icon.
 - APPROVALS is sent on change and on link up; the phone draws the first request as its own card (agent colour,
   buttons on the right) over PhoneBox's, and the note card steps aside while any request waits. `agent:false`
   shows the offline clock ("PhoneBox is not running on the PC") after 20 s, as a lost link does.

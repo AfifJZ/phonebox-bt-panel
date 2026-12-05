@@ -1,0 +1,139 @@
+{
+ "note": "PhoneBox Shortcuts page and the shortcuts only it used, deleted 2026-12-05 at the user's request. To restore: add the page to settings.pages and the shortcuts to settings.shortcuts (PUT /api/settings).",
+ "page": {
+  "id": "deck",
+  "title": "Shortcuts",
+  "icon": "🎛️",
+  "enabled": false,
+  "widgets": [
+   {
+    "id": "shortcuts",
+    "type": "shortcuts",
+    "x": 0,
+    "y": 0,
+    "w": 12,
+    "h": 6,
+    "options": {
+     "columns": 4,
+     "ids": [
+      "terminal",
+      "explorer",
+      "vscode",
+      "browser",
+      "spotify",
+      "calc",
+      "settings",
+      "snip",
+      "taskmgr",
+      "mute",
+      "monitoroff",
+      "lock",
+      "media-prev",
+      "media-playpause",
+      "media-next",
+      "media-voldown",
+      "media-volup"
+     ]
+    }
+   }
+  ]
+ },
+ "shortcuts": [
+  {
+   "id": "terminal",
+   "label": "Terminal",
+   "icon": "⌨️",
+   "color": "#4b5563",
+   "cmd": "wt.exe",
+   "toggle": false
+  },
+  {
+   "id": "explorer",
+   "label": "Files",
+   "icon": "📁",
+   "color": "#e5b84b",
+   "cmd": "explorer.exe",
+   "toggle": false
+  },
+  {
+   "id": "vscode",
+   "label": "VS Code",
+   "icon": "📝",
+   "color": "#2f80ed",
+   "cmd": "shell:AppsFolder\\Microsoft.VisualStudioCode",
+   "toggle": false
+  },
+  {
+   "id": "browser",
+   "label": "Browser",
+   "icon": "🌐",
+   "color": "#0ea5e9",
+   "cmd": "https://github.com",
+   "toggle": false
+  },
+  {
+   "id": "spotify",
+   "label": "Spotify",
+   "icon": "🎧",
+   "color": "#1db954",
+   "cmd": "spotify:",
+   "toggle": false
+  },
+  {
+   "id": "calc",
+   "label": "Calculator",
+   "icon": "🧮",
+   "color": "#64748b",
+   "cmd": "calc.exe",
+   "toggle": false
+  },
+  {
+   "id": "settings",
+   "label": "Settings",
+   "icon": "⚙️",
+   "color": "#94a3b8",
+   "cmd": "ms-settings:",
+   "toggle": false
+  },
+  {
+   "id": "snip",
+   "label": "Snip",
+   "icon": "✂️",
+   "color": "#14b8a6",
+   "cmd": "ms-screenclip:",
+   "toggle": false
+  },
+  {
+   "id": "taskmgr",
+   "label": "Task Manager",
+   "icon": "📊",
+   "color": "#22c55e",
+   "cmd": "taskmgr.exe",
+   "toggle": false
+  },
+  {
+   "id": "mute",
+   "label": "Mute",
+   "icon": "🔇",
+   "color": "#f59e0b",
+   "cmd": "builtin:mute",
+   "toggle": false
+  },
+  {
+   "id": "monitoroff",
+   "label": "Screen Off",
+   "icon": "🌙",
+   "color": "#6366f1",
+   "cmd": "builtin:monitor-off",
+   "toggle": false
+  },
+  {
+   "id": "lock",
+   "label": "Lock",
+   "icon": "🔒",
+   "color": "#ef4444",
+   "cmd": "builtin:lock",
+   "toggle": false
+  }
+ ]
+}

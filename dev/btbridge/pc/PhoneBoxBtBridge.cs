@@ -3,7 +3,10 @@
 // Arguments: --phone AA:BB:CC:DD:EE:FF (only this paired device may connect)  --agent-port 8766
 // Or one command for the running bridge (LaptopApps.cs): --open N | --pick N | --phone-app N | --choose
 // Build: csc /nologo /target:winexe /platform:x64 /optimize+ /r:System.Web.Extensions.dll /r:System.Drawing.dll
-//        /r:System.Windows.Forms.dll /r:Microsoft.CSharp.dll /r:System.Core.dll /out:out\PhoneBoxBtBridge.exe PhoneBoxBtBridge.cs LaptopApps.cs
+//        /r:System.Windows.Forms.dll /r:Microsoft.CSharp.dll /r:System.Core.dll /r:System.Runtime.dll
+//        /r:%WINDIR%\System32\WinMetadata\Windows.UI.winmd /r:%WINDIR%\System32\WinMetadata\Windows.Foundation.winmd
+//        /r:%WINDIR%\System32\WinMetadata\Windows.ApplicationModel.winmd
+//        /out:out\PhoneBoxBtBridge.exe PhoneBoxBtBridge.cs LaptopApps.cs Notifications.cs
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -401,6 +404,7 @@ namespace PanelBridge
                 var watcher = new Thread(WatchPanel); watcher.IsBackground = true; watcher.Start();
                 var cover = new Thread(PushMediaArt); cover.IsBackground = true; cover.Start();
                 LaptopApps.Start(() => _current);
+                Notifications.Start(() => _current);
                 while (true)
                 {
                     try { Serve(phone, agentPort); }

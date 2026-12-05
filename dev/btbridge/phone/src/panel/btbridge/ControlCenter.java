@@ -22,6 +22,7 @@ import android.media.AudioManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.Gravity;
@@ -56,6 +57,7 @@ public class ControlCenter extends AccessibilityService {
     private WindowManager wm;
     private View strip;
     private FrameLayout panel;
+    private long openedAt;
     private Runnable refresher;
     private boolean torchOn;
     private String torchId;
@@ -78,7 +80,12 @@ public class ControlCenter extends AccessibilityService {
         addStrip();
     }
 
-    @Override public void onAccessibilityEvent(AccessibilityEvent event) { }
+    /** Another app coming to the front (Home, a notification's app, MIUI's own screens) closes the panel. */
+    @Override public void onAccessibilityEvent(AccessibilityEvent event) {
+        if (panel == null || event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
+        CharSequence pkg = event.getPackageName();
+        if (pkg != null && !getPackageName().contentEquals(pkg) && SystemClock.elapsedRealtime() - openedAt > 800) close(false);
+    }
 
     @Override public void onInterrupt() { }
 
@@ -97,6 +104,39 @@ public class ControlCenter extends AccessibilityService {
         catch (Exception e) { Log.w(BridgeService.TAG, "panel frame: " + e.getMessage()); return; }
         ControlCenter cc = running;
         if (cc != null) cc.main.post(cc::refresh);
+    }
+
+    /**
+     * The panel's background: takes a mostly upward drag from any child (a slider asks it not to, so its drags stay
+     * its own) and closes on it; a tap on itself (beside the tiles) closes too. Notes the last touch for the 30 s close.
+     */
+    static final class Scrim extends FrameLayout {
+        private final Runnable close;
+        private final int slop, swipe;
+        private float downX, downY;
+        long lastTouch = SystemClock.elapsedRealtime();
+        Scrim(Context c, Runnable close) {
+            super(c);
+            this.close = close;
+            slop = dp(c, 8); swipe = dp(c, 36);
+        }
+        @Override public boolean dispatchTouchEvent(MotionEvent e) { lastTouch = SystemClock.elapsedRealtime(); return super.dispatchTouchEvent(e); }
+        @Override public boolean onInterceptTouchEvent(MotionEvent e) {
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { downX = e.getRawX(); downY = e.getRawY(); return false; }
+            if (e.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                float dy = downY - e.getRawY(), dx = Math.abs(e.getRawX() - downX);
+                return dy > slop * 2 && dy > dx * 1.5f;
+            }
+            return false;
+        }
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { downX = e.getRawX(); downY = e.getRawY(); }
+            else if (e.getActionMasked() == MotionEvent.ACTION_UP) {
+                float dy = downY - e.getRawY(), moved = Math.abs(dy) + Math.abs(e.getRawX() - downX);
+                if (dy > swipe || moved < slop) close.run();
+            }
+            return true;
+        }
     }
 
     /** The torch's state, from the camera service (a named class: d8 in build-tools 34 crashes on anonymous ones). */
@@ -143,17 +183,11 @@ public class ControlCenter extends AccessibilityService {
     private SmallButton auto, speaker;
 
     private void open() {
-        FrameLayout root = new FrameLayout(this);
+        // a swipe up anywhere closes it (over the tiles too; a slider keeps its own drags), as does a tap beside them
+        Scrim root = new Scrim(this, () -> close(true));
         root.setBackgroundColor(SCRIM);
         root.setForceDarkAllowed(false);
-        float[] downY = {0};
-        root.setOnTouchListener((v, e) -> {
-            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) downY[0] = e.getRawY();
-            else if (e.getActionMasked() == MotionEvent.ACTION_UP) {
-                if (downY[0] - e.getRawY() > dp(40) || Math.abs(downY[0] - e.getRawY()) < dp(8)) close(true);
-            }
-            return true;
-        });
+        openedAt = SystemClock.elapsedRealtime();
 
         // the sheet: a header with MIUI's gear at the right (official MIUI Settings), the tiles under it
         LinearLayout sheet = new LinearLayout(this);
@@ -265,7 +299,13 @@ public class ControlCenter extends AccessibilityService {
         p.animate().alpha(0f).setDuration(160).withEndAction(() -> { try { wm.removeView(p); } catch (Exception ignored) { } }).start();
     }
 
-    private void refreshLoop() { if (panel == null) return; refresh(); main.postDelayed(refresher, 1000); }
+    private void refreshLoop() {
+        if (panel == null) return;
+        // left open and untouched for 30 s: closed, so the panel's pages are never stuck behind it
+        if (SystemClock.elapsedRealtime() - ((Scrim) panel).lastTouch > 30_000) { close(true); return; }
+        refresh();
+        main.postDelayed(refresher, 1000);
+    }
 
     private void refreshSoon() { main.postDelayed(this::refresh, 250); }
 

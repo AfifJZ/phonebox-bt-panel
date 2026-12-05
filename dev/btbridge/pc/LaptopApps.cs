@@ -265,9 +265,13 @@ namespace PanelBridge
         {
             using (var bmp = IconBitmap(id, px))
             {
-                if (bmp == null) return null;
-                using (var ms = new MemoryStream()) { bmp.Save(ms, ImageFormat.Png); return "data:image/png;base64," + Convert.ToBase64String(ms.ToArray()); }
+                return bmp == null ? null : DataUrl(bmp);
             }
+        }
+
+        public static string DataUrl(Bitmap bmp)
+        {
+            using (var ms = new MemoryStream()) { bmp.Save(ms, ImageFormat.Png); return "data:image/png;base64," + Convert.ToBase64String(ms.ToArray()); }
         }
 
         public static Bitmap IconBitmap(string id, int px)

@@ -383,8 +383,8 @@ Battery saver → PhoneBox → No restrictions, plus Autostart on, for a setting
 - PC bridge PushMediaArt thread: when /api/media's artId changes, GET /api/art, shrink to <=400 px JPEG (<=40 KB),
   push as "media_art" {id, src: data URL} (the tile's sandbox can't load the agent's image address). Compile now also
   needs /r:System.Drawing.dll.
-- MIUI status bar: `settings put secure icon_blacklist rotate,headset,airplane,clock` (aeroplane icon hidden; the
-  expanded pull-down keeps MIUI's own date/time header).
+- MIUI status bar: `settings put secure icon_blacklist rotate,headset,airplane,clock,mobile` (aeroplane icon hidden;
+  `mobile` hides the no-SIM icon, added later the same day; the expanded pull-down keeps MIUI's own date/time header).
 - MIUI Control center chosen by the user (`settings put system use_control_panel 1`): swipe down on the right =
   Control center, on the left = notifications. It reads `sysui_qs_tiles` when the value changes while it is active
   (MIUI also has `sysui_qs_old_mode_tiles`); its four big tiles (Mobile data, Wi-Fi, Bluetooth, Flashlight) are fixed

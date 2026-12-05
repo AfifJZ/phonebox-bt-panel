@@ -628,6 +628,23 @@ Battery saver → PhoneBox → No restrictions, plus Autostart on, for a setting
   w 4 h 6). Undo: {"id":"clock","type":"clock","x":8,"y":0,"w":4,"h":2,"options":{"status":false,"weather":false}}
   and the forecast back to y 2 h 4. dev\setup\panel-profile.json exported again.
 
+## Application page: bigger laptop apps, dividers (2026-12-05)
+- Laptop apps (dev/phone-page-tile.html, #apps only): 10 to a full-width row instead of 11, 6 beside the Phone box
+  instead of 7; icons 8.4vh -> 10.4vh, names 2.7vh -> 2.9vh, a 0.6vw gap between tiles (tile 9.1vw). The Phone box
+  (Settings, Security) is unchanged. Checked on the phone, also in Choose mode (rows of 10). Profile re-exported.
+- Then the rows beside the Phone box didn't line up with the full rows below. Now one column (--col, 9.7vw: tile +
+  gap) sets both: the Phone box is exactly 3 columns wide, so the apps beside it sit in columns 4-10 (7 beside it,
+  10 below); the box is as tall as two rows of apps (48.5vh), its line just above the third row; Settings and
+  Security are centred in it, same size as before.
+- Dividers as the user drew them: a second line beside the Phone box's own (an SVG drawn from the box's measured
+  place: down the gap beside it, round its corner, under it level with the line under the rows beside it, to the
+  left edge, then down that edge); a line between Settings and Security; thin grid lines between the laptop apps
+  (between columns and rows, none at the end of a row or under the last row; set again on every redraw and resize).
+  Tiles are now exactly one column wide (no gap), so the lines meet. Checked on the phone, also in Choose mode.
+- 9 apps across and 3 rows to the screen: --col 10.9vw, --row 29.3vh (the title row plus 3 rows fill the height;
+  more scroll). The Phone box is 3 columns by 2 rows, so 6 apps sit beside it; icons 12.4vh, names 3.1vh, centred in
+  their cells. Phone apps the same size. Checked on the phone (Choose mode: full rows of 9).
+
 ## Accounts
 A Google and a Mi account were signed in to enable "Install via USB". Device-owner (full kiosk lock)
 needs zero accounts: sign out of both before `dpm set-device-owner`.

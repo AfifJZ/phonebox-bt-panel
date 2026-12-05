@@ -399,7 +399,7 @@ Battery saver → PhoneBox → No restrictions, plus Autostart on, for a setting
 - Later the same day: the Home clock's status line no longer shows AI quotas (they are on the AI quotas page); it
   keeps PC name, link dot, battery. Clock tile 6 -> 5 columns (`clock-custom` x 0 w 5), its time font
   `min(50vh,30vw)` so the time keeps its size. Now playing one column wider to the left (`media-custom` x 5 w 7);
-  cover box 70% of the tile's height, centred. Bottom row unchanged. Undo: clock w 6 and `min(50vh,25vw)`, media x 6
+  cover box 70% of the tile's height, centred. Prev / play-pause / next centred under the position bar. Bottom row unchanged. Undo: clock w 6 and `min(50vh,25vw)`, media x 6
   w 6, cover `height: 100%`, quota line from git history of dev/clock-tile.html.
 
 ## Panel's own Control center (2026-12-05, Panel settings 1.25)

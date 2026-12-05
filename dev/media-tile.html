@@ -25,9 +25,10 @@
   .bar { height: 1.3vh; border-radius: 1vh; background: #ffffff22; overflow: hidden; }
   .bar i { display: block; height: 100%; width: 0; background: #e6eef0; border-radius: 1vh; }
   .times { display: flex; justify-content: space-between; font-size: 4vh; color: #9fb0b6; font-variant-numeric: tabular-nums; margin-top: -0.6vh; }
-  .row { display: flex; align-items: center; gap: 2.4vw; }
+  .row { display: flex; align-items: center; justify-content: center; gap: 5vw; margin: .4vh 0; } /* controls centred under the bar */
   button { background: none; border: 0; padding: 0; display: grid; place-items: center; color: #e6eef0; }
   button svg { width: 8vh; height: 8vh; fill: currentColor; }
+  #prev, #next { padding: 2vh; border-radius: 50%; } /* a bigger touch area around the small icons */
   button.pp { width: 14vh; height: 14vh; border-radius: 50%; background: #f1f5f7; color: #0b1416; }
   button.pp svg { width: 7vh; height: 7vh; }
   button:active { transform: scale(.92); }

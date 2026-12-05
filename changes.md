@@ -383,8 +383,15 @@ Battery saver → PhoneBox → No restrictions, plus Autostart on, for a setting
   push as "media_art" {id, src: data URL} (the tile's sandbox can't load the agent's image address). Compile now also
   needs /r:System.Drawing.dll.
 - MIUI status bar: `settings put secure icon_blacklist rotate,headset,airplane,clock` (aeroplane icon hidden; the
-  expanded pull-down keeps MIUI's own date/time header). `settings put system use_control_panel 1` tried for MIUI's
-  newer Control center (volume slider); not confirmed yet.
+  expanded pull-down keeps MIUI's own date/time header).
+- MIUI's newer Control center (`settings put system use_control_panel 1`) was tried: notifications on a separate
+  swipe, its tile list stored inside SystemUI (not editable from outside; it brought back Mobile data, Wi-Fi,
+  Aeroplane, Location, Scanner), and no volume slider. Back to the classic pull-down (`use_control_panel 0`).
+- Classic pull-down tiles: bt, autobrightness, custom(panel.btbridge/.VolumeTile), rotation, flashlight, mute,
+  papermode, night, screenlock, screenshot, batterysaver, edit (DND removed; no data, Wi-Fi, aeroplane, location).
+  `adb shell "settings put secure sysui_qs_tiles '...'"` (quote it: the device shell trips on the parentheses).
+- Panel settings 1.24: "Volume" quick tile (VolumeTile.java, res/drawable/ic_tile_volume.xml). MIUI has no volume
+  slider in its pull-down; a tap closes it and opens MIUI's own volume slider for the phone's media volume.
 
 ## Accounts
 A Google and a Mi account were signed in to enable "Install via USB". Device-owner (full kiosk lock)

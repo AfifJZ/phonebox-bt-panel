@@ -39,6 +39,16 @@
 
         <service android:name=".BridgeService" android:exported="false" />
 
+        <!-- "Volume" tile for MIUI's Control center: opens MIUI's own volume slider -->
+        <service android:name=".VolumeTile" android:exported="true" android:label="Volume" android:icon="@drawable/ic_tile_volume"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <activity android:name=".VolumeTile$Show" android:exported="false" android:excludeFromRecents="true" android:noHistory="true"
+            android:taskAffinity="" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <receiver
             android:name=".AdminReceiver"
             android:exported="true"

@@ -1,10 +1,10 @@
-// Windows notifications go to the phone panel instead of the desktop while the phone is linked: every 1.5 s the bridge
-// reads the toasts in Windows' notification centre (UserNotificationListener; Windows answers "Allowed" for this
-// desktop app), sends each new one to the phone as a note card (NOTE frame, source "windows": the app's name and own
-// icon, the toast's text), then removes it from Windows' notification centre, and keeps Windows' Do not disturb on
-// (alarms only, so not even priority apps pop up) so the desktop shows nothing: the panel only. When the link drops, Do not disturb goes back off, only if the bridge turned
-// it on (a file next to the exe remembers that across restarts). Toasts of apps whose news already reaches the phone
-// (Claude, Codex: the agent hooks' note cards) are left out, so nothing comes twice.
+// Windows notifications on the phone panel while the phone is linked: every 1.5 s the bridge reads the toasts in
+// Windows' notification centre (UserNotificationListener; Windows answers "Allowed" for this desktop app), sends each
+// new one to the phone as a note card (NOTE frame, source "windows": the app's name and own icon, the toast's text),
+// then removes it from the notification centre, which also ends its banner on the desktop early. No Windows setting is
+// changed (the user's choice): the banner itself can't be stopped from here, only cut short. When the link is down
+// nothing is read or removed: the laptop's notifications are as usual. Toasts of apps whose news already reaches the
+// phone (Claude, Codex: the agent hooks' note cards) are left alone, so nothing comes twice.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -20,7 +20,6 @@ namespace PanelBridge
     static class Notifications
     {
         static readonly HashSet<string> SkipApps = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Claude", "ChatGPT", "Codex" };
-        static string MarkPath { get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "dnd-by-bridge"); } }
 
         public static void Start(Func<Link> link)
         {
@@ -29,22 +28,18 @@ namespace PanelBridge
 
         static void Run(Func<Link> link)
         {
+            UndoQuietHours();
             var json = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = 4 * 1024 * 1024 };
             var seen = new HashSet<uint>();
             Link forLink = null;
             string lastError = null;
             UserNotificationListener listener = null;
-            if (File.Exists(MarkPath)) Quiet(false); // left on by a bridge that stopped while linked
             while (true)
             {
                 try
                 {
                     var l = link();
-                    bool up = l != null && !l.Closed;
-                    if (!up)
-                    {
-                        if (forLink != null) { forLink = null; Quiet(false); }
-                    }
+                    if (l == null || l.Closed) forLink = null;
                     else
                     {
                         if (listener == null)
@@ -59,7 +54,6 @@ namespace PanelBridge
                             // newly linked: what is already there stays on the PC; only new toasts go to the phone
                             seen = new HashSet<uint>(toasts.Select(n => n.Id));
                             forLink = l;
-                            Quiet(true);
                         }
                         foreach (var n in toasts.OrderBy(n => n.CreationTime))
                         {
@@ -81,10 +75,9 @@ namespace PanelBridge
                             if (icon != null) note["icon"] = icon;
                             if (!l.SendNote(json.Serialize(note))) continue;
                             Log.Write("windows notification sent to the phone: " + app); // never its text
-                            try { listener.RemoveNotification(n.Id); } catch (Exception) { } // on the panel only
+                            try { listener.RemoveNotification(n.Id); } catch (Exception) { } // on the panel now: off the desktop
                         }
-                        // the ids Windows still holds: keeps the set small
-                        seen.IntersectWith(toasts.Select(n => n.Id));
+                        seen.IntersectWith(toasts.Select(n => n.Id)); // the ids Windows still holds: keeps the set small
                     }
                     lastError = null;
                 }
@@ -110,46 +103,31 @@ namespace PanelBridge
             return op.GetResults();
         }
 
-        // Windows' Do not disturb: the shell's quiet hours profile (WNF_SHEL_QUIETHOURS_ACTIVE_PROFILE_CHANGED;
-        // 0 off, 1 priority only, 2 alarms only), which Settings and the notification centre show as Do not disturb.
+        // Bridge builds of 2026-12-05 12:43-13:00 turned the shell's quiet hours (WNF_SHEL_QUIETHOURS_ACTIVE_PROFILE_CHANGED)
+        // on while linked, which this Windows build ignores for banners; the user wants no Windows setting changed, so it
+        // went. This puts it back off once, if such a build left it on (its file dnd-by-bridge next to the exe).
         const ulong QuietHours = 0x0D83063EA3BF1C75;
         [DllImport("ntdll.dll")] static extern int NtUpdateWnfStateData(ref ulong name, byte[] buffer, int length, IntPtr type, IntPtr scope, uint matchingStamp, int checkStamp);
         [DllImport("ntdll.dll")] static extern int NtQueryWnfStateData(ref ulong name, IntPtr type, IntPtr scope, out uint stamp, byte[] buffer, ref int size);
 
-        static int Profile()
+        static void UndoQuietHours()
         {
-            ulong name = QuietHours; uint stamp; byte[] b = new byte[16]; int size = b.Length;
-            return NtQueryWnfStateData(ref name, IntPtr.Zero, IntPtr.Zero, out stamp, b, ref size) == 0 && size >= 4 ? BitConverter.ToInt32(b, 0) : -1;
-        }
-
-        static void SetProfile(int value)
-        {
-            ulong name = QuietHours; byte[] b = BitConverter.GetBytes(value);
-            int r = NtUpdateWnfStateData(ref name, b, b.Length, IntPtr.Zero, IntPtr.Zero, 0, 0);
-            if (r != 0) throw new Exception("Do not disturb not changed (0x" + r.ToString("X8") + ")");
-        }
-
-        /// <summary>Do not disturb on while linked (unless the user already had it on), off again only if the bridge set it.</summary>
-        static void Quiet(bool on)
-        {
+            string mark = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "dnd-by-bridge");
+            if (!File.Exists(mark)) return;
             try
             {
-                if (on)
+                ulong name = QuietHours; uint stamp; byte[] b = new byte[16]; int size = b.Length;
+                int profile = NtQueryWnfStateData(ref name, IntPtr.Zero, IntPtr.Zero, out stamp, b, ref size) == 0 && size >= 4 ? BitConverter.ToInt32(b, 0) : -1;
+                if (profile == 1 || profile == 2)
                 {
-                    if (Profile() != 0) return; // the user's own Do not disturb: left as it is, and left on afterwards
-                    SetProfile(2);
-                    File.WriteAllText(MarkPath, DateTime.Now.ToString("o"));
-                    Log.Write("do not disturb on: Windows notifications go to the phone");
+                    byte[] off = BitConverter.GetBytes(0);
+                    name = QuietHours;
+                    NtUpdateWnfStateData(ref name, off, off.Length, IntPtr.Zero, IntPtr.Zero, 0, 0);
                 }
-                else if (File.Exists(MarkPath))
-                {
-                    int p = Profile();
-                    if (p == 1 || p == 2) SetProfile(0); // 1: set by an earlier bridge (priority only)
-                    File.Delete(MarkPath);
-                    Log.Write("do not disturb off: Windows notifications on the desktop again");
-                }
+                File.Delete(mark);
+                Log.Write("quiet hours back off (an earlier build had turned them on)");
             }
-            catch (Exception e) { Log.Write("do not disturb: " + e.Message); }
+            catch (Exception e) { Log.Write("quiet hours: " + e.Message); }
         }
     }
 }

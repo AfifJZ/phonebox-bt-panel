@@ -53,6 +53,13 @@ final class NoteCard {
 
     static boolean showing() { return view != null; }
 
+    /** The agent's colour: Claude Code orange, Codex white, OpenCode violet, WorkBuddy green, others teal. */
+    static int accentFor(String source) {
+        String s = source == null ? "" : source.toLowerCase();
+        return s.contains("codex") ? CODEX : s.contains("claude") ? CLAUDE : s.contains("opencode") ? 0xFFA78BFA
+                : s.contains("workbuddy") ? 0xFF34D399 : OTHER;
+    }
+
     /** A NOTE frame's JSON (any thread). */
     static void onNote(Context ctx, String json) {
         Context c = ctx.getApplicationContext();
@@ -107,7 +114,7 @@ final class NoteCard {
     private static boolean show(Context c, JSONObject n, int count) {
         if (!Settings.canDrawOverlays(c)) return false;
         String source = n.optString("source", "claude");
-        int accent = "codex".equals(source) ? CODEX : "claude".equals(source) ? CLAUDE : OTHER;
+        int accent = accentFor(source);
         boolean needs = "needs".equals(n.optString("kind"));
         String agent = "codex".equals(source) ? "Codex" : "claude".equals(source) ? "Claude Code" : source;
         int screenW = c.getResources().getDisplayMetrics().widthPixels, screenH = c.getResources().getDisplayMetrics().heightPixels;
@@ -115,6 +122,7 @@ final class NoteCard {
         // the dimmed panel around the card: a tap there closes the note
         FrameLayout scrim = new FrameLayout(c);
         scrim.setBackgroundColor(SCRIM);
+        scrim.setForceDarkAllowed(false); // keep the agent colours as they are under MIUI dark mode
         scrim.setOnClickListener(v -> next(c));
 
         LinearLayout card = new LinearLayout(c);
@@ -226,7 +234,7 @@ final class NoteCard {
         } catch (Exception ignored) { }
     }
 
-    private static TextView text(Context c, String s, int sp, int color, Typeface face) {
+    static TextView text(Context c, String s, int sp, int color, Typeface face) {
         TextView t = new TextView(c);
         t.setText(s);
         t.setTextSize(sp);
@@ -235,7 +243,7 @@ final class NoteCard {
         return t;
     }
 
-    private static TextView button(Context c, String label, int accent, boolean filled) {
+    static TextView button(Context c, String label, int accent, boolean filled) {
         TextView b = text(c, label, 15, filled ? BG : accent, Typeface.create("sans-serif-medium", Typeface.BOLD));
         b.setGravity(Gravity.CENTER);
         b.setMinWidth(dp(c, 96));
@@ -248,7 +256,7 @@ final class NoteCard {
         return b;
     }
 
-    private static int dp(Context c, int v) { return Math.round(v * c.getResources().getDisplayMetrics().density); }
+    static int dp(Context c, int v) { return Math.round(v * c.getResources().getDisplayMetrics().density); }
 
     /** A ScrollView no taller than its content or the given height, whichever is less. */
     static final class CappedScroll extends ScrollView {

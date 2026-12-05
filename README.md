@@ -1,13 +1,13 @@
 # redmi9c-panel
 
 A Redmi 9C (M2006C3MG, MIUI 12.0.23, Android 10) turned into a pure [PhoneBox](https://github.com/ersinkoc/phonebox)
-control panel for this PC: phone features removed, device-owner kiosk lock, and a Bluetooth link to the PC instead of
-a cable or Wi-Fi.
+control panel for this PC: phone features removed, device-owner restrictions with PhoneBox as the home app, and a
+Bluetooth link to the PC instead of a cable or Wi-Fi.
 
 - `changes.md` — everything changed on the phone and the PC, with undo commands. Start here.
 - `dev/btbridge/` — the Bluetooth bridge (`PROTOCOL.md`):
-  - `phone/` — "Panel settings" Android app (package `panel.btbridge`): RFCOMM link, lockdown, edge gestures, quick
-    panel, camera band, idle clock, agent note cards. Build: `phone\build.ps1` (needs a JDK and `dev\android-sdk`
+  - `phone/` — "Panel settings" Android app (package `panel.btbridge`): RFCOMM link, lockdown, camera band, idle and
+    offline clock, agent note cards, agent-coloured approval cards; MIUI-style settings screen. Build: `phone\build.ps1` (needs a JDK and `dev\android-sdk`
     with build-tools 34 and platform 29; the SDK is not in git). `phone\btbridge.keystore` signs the app: the
     device-owner app can only be updated with this same key, so keep it.
   - `pc/` — `PhoneBoxBtBridge.cs` (compile:

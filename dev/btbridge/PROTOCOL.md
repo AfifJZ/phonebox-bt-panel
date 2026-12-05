@@ -29,11 +29,18 @@ Payload is at most 8192 bytes.
 | 7    | TIME  | PC→phone  | 0      | 8 bytes UTC Unix ms + 2 bytes signed UTC offset (minutes), big-endian |
 | 8    | IDLE  | PC→phone  | 0      | 4 bytes: PC keyboard/mouse idle seconds, big-endian (0 while a permission card waits) |
 | 9    | NOTE  | PC→phone  | 0      | UTF-8 JSON note for the phone's note card: `{source, kind, session, sessionId, text, at}` or `{clear: sessionId}` |
-| 10   | CARD  | PC→phone  | 0      | 1 byte: a PhoneBox permission card is waiting (1) or not (0); the note card steps aside meanwhile |
+| 10   | APPROVALS | PC→phone | 0   | UTF-8 JSON `{"agent":true,"now":ms,"items":[...]}` (GET /api/approvals, details cut at 4000 chars) or `{"agent":false}` when PhoneBox does not answer |
+| 11   | DECIDE | phone→PC | 0      | UTF-8 JSON `{"id","decision","value"}`: the phone's answer to a waiting request |
 
 - NOTE: the hook script `dev\claude-hooks\phone-notify.ps1` leaves notes on the agent as pushed values
   `phone_note_*`; the PC bridge polls GET /api/push every 2 s, sends them oldest first and deletes each one sent.
-  `source` is claude | codex (colour and logo), `kind` finished | needs. CARD is sent on change and on link up.
+  `source` is claude | codex (colour and logo), `kind` finished | needs.
+- APPROVALS is sent on change and on link up; the phone draws the first request as its own card (agent colour,
+  buttons on the right) over PhoneBox's, and the note card steps aside while any request waits. `agent:false`
+  shows the offline clock ("PhoneBox is not running on the PC") after 20 s, as a lost link does.
+- DECIDE: the PC accepts it only for an id in its last APPROVALS frame and only allow | deny | always | skip |
+  answer (value up to 4000 chars), then posts `POST /api/approvals/{id}?decision=...` to the agent's local port,
+  where the agent checks it against the card like any answer from PhoneBox's phone app, and polls again at once.
 
 - The PC sends TIME right after HELLO and every 6 hours. The phone (device owner) turns automatic time off and
   sets its clock when it is more than 2 s off; it sets an Etc/GMT zone only when the PC's offset differs.

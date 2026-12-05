@@ -9,6 +9,7 @@ import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothSocket;
 import android.content.Context;
+import android.provider.Settings;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.IBinder;
@@ -38,7 +39,7 @@ public class BridgeService extends Service {
     static final String DEFAULT_PC = "F4:4E:B4:B4:24:58";
     static final int LOCAL_PORT = 8766;
 
-    static final int HELLO = 1, OPEN = 2, DATA = 3, CLOSE = 4, PING = 5, PONG = 6, TIME = 7, IDLE = 8, NOTE = 9, CARD = 10;
+    static final int HELLO = 1, OPEN = 2, DATA = 3, CLOSE = 4, PING = 5, PONG = 6, TIME = 7, IDLE = 8, NOTE = 9, APPROVALS = 10, DECIDE = 11;
     static final byte[] HELLO_PAYLOAD = {'P', 'B', 'B', 'T', '1'};
     static final int MAX_PAYLOAD = 8192;
     static final long PING_EVERY_MS = 4000, DEAD_AFTER_MS = 12000;
@@ -50,6 +51,8 @@ public class BridgeService extends Service {
     private volatile boolean running;
     private ServerSocket server;
     private volatile Link link;
+    /** The link of the running service, for senders outside it (the approval card). */
+    private static volatile Link current;
     private final Object linkChanged = new Object();
 
     @Override public IBinder onBind(Intent intent) { return null; }
@@ -64,40 +67,28 @@ public class BridgeService extends Service {
         cameraBand = new CameraBand(this);
         cameraBand.start();
         IdleClock.onLinkDown(this); // no link yet: the clock shows if none comes within a minute
-        PanelGestures.ensureEnabled(this);
+        dropGestureService(this);
     }
 
     /** The black band over the camera strip (see CameraBand); re-checked by the lockdown loop every 5 s. */
     static volatile CameraBand cameraBand;
 
     /**
-     * While this app is the device owner and lockdown is wanted: applies the policies once, then keeps the PhoneBox
-     * panel in lock task mode (checked every 5 s), so the phone is locked from boot, before the PC link is up.
+     * While this app is the device owner and lockdown is wanted: applies the policies once (from boot, before the PC
+     * link is up); every 5 s the camera band follows the screen.
      */
     private void lockdownLoop() {
         boolean applied = false;
-        int misses = 0; // launches that did not end in lock task: back off so a failing lock can't restart PhoneBox in a loop
         while (running) {
-            long wait = 5000;
             if (Lockdown.isOwner(this) && Lockdown.wanted(this)) {
                 if (!applied) { lockdownStatus = Lockdown.apply(this); applied = true; }
-                Lockdown.checkMaintenance(this);
-                if (Lockdown.locked(this)) {
-                    misses = 0;
-                } else {
-                    if (misses > 0) Log.w(TAG, "panel not locked after " + misses + " launch(es)");
-                    Lockdown.launchLockedPanel(this);
-                    misses++;
-                    wait = Math.min(5000L << Math.min(misses - 1, 4), 60000L); // 5, 10, 20, 40, 60 s
-                }
             } else {
                 applied = false;
-                misses = 0;
                 lockdownStatus = Lockdown.isOwner(this) ? "lockdown off" : "not device owner";
             }
             CameraBand band = cameraBand;
             if (band != null) band.refresh();
-            sleep(wait);
+            sleep(5000);
         }
     }
 
@@ -118,11 +109,13 @@ public class BridgeService extends Service {
 
     private Notification notification(String text) {
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-        nm.createNotificationChannel(new NotificationChannel("bridge", "Bridge", NotificationManager.IMPORTANCE_LOW));
+        // the minimum: no status bar icon, folded at the bottom of MIUI's pull-down (1.16 replaced the LOW "bridge" channel)
+        nm.deleteNotificationChannel("bridge");
+        nm.createNotificationChannel(new NotificationChannel("link", "PC link", NotificationManager.IMPORTANCE_MIN));
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), 0);
-        return new Notification.Builder(this, "bridge")
+        return new Notification.Builder(this, "link")
                 .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-                .setContentTitle("BT Bridge")
+                .setContentTitle("PC link")
                 .setContentText(text)
                 .setContentIntent(open)
                 .setOngoing(true)
@@ -162,13 +155,14 @@ public class BridgeService extends Service {
                 socket.connect();
                 Link l = new Link(this, socket);
                 l.start();
-                synchronized (linkChanged) { link = l; linkChanged.notifyAll(); }
+                synchronized (linkChanged) { link = l; current = l; linkChanged.notifyAll(); }
                 IdleClock.onLinkUp(this);
                 setStatus("Connected to " + pc);
                 backoff = 2000;
                 l.awaitClosed();
-                synchronized (linkChanged) { if (link == l) link = null; }
+                synchronized (linkChanged) { if (link == l) link = null; if (current == l) current = null; }
                 IdleClock.onLinkDown(this);
+                ApprovalCard.onLinkDown();
                 setStatus("Link lost: " + l.closeReason);
             } catch (Exception e) {
                 if (socket != null) try { socket.close(); } catch (IOException ignored) { }
@@ -177,6 +171,29 @@ public class BridgeService extends Service {
                 backoff = Math.min(backoff * 2, 15000);
             }
         }
+    }
+
+    /**
+     * The edge gestures (Back swipes, pull-down quick panel) were removed in 1.15 at the user's request: their
+     * accessibility service no longer exists, so it leaves the enabled list (written by this app, which may).
+     */
+    private static void dropGestureService(Context c) {
+        try {
+            String gone = "panel.btbridge/panel.btbridge.PanelGestures";
+            String list = Settings.Secure.getString(c.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            if (list == null || !(":" + list + ":").contains(":" + gone + ":")) return;
+            StringBuilder keep = new StringBuilder();
+            for (String s : list.split(":")) if (!s.isEmpty() && !s.equals(gone)) keep.append(keep.length() > 0 ? ":" : "").append(s);
+            Settings.Secure.putString(c.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, keep.toString());
+            if (keep.length() == 0) Settings.Secure.putString(c.getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, "0");
+        } catch (Exception e) { Log.w(TAG, "gesture service cleanup: " + e.getMessage()); }
+    }
+
+    /** Sends one frame on stream 0 to the PC bridge; false without a link or when the write fails. */
+    static boolean sendToPc(int type, byte[] payload) {
+        Link l = current;
+        if (l == null) return false;
+        try { l.send(type, 0, payload, payload.length); return true; } catch (IOException e) { return false; }
     }
 
     /** The current link, waiting up to [ms] for one to come up. */
@@ -325,9 +342,9 @@ public class BridgeService extends Service {
                             NoteCard.onNote(ctx, new String(buf, 0, len, java.nio.charset.StandardCharsets.UTF_8));
                             break;
                         }
-                        case CARD: {
-                            // 1 byte: a PhoneBox permission card is waiting (1) or not (0)
-                            NoteCard.onCardWaiting(ctx, len > 0 && buf[0] != 0);
+                        case APPROVALS: {
+                            // PhoneBox's pending permission / question cards as UTF-8 JSON (PC bridge, GET /api/approvals)
+                            ApprovalCard.onApprovals(ctx, new String(buf, 0, len, java.nio.charset.StandardCharsets.UTF_8));
                             break;
                         }
                         case TIME: {

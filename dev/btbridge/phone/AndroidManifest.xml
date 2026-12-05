@@ -30,18 +30,6 @@
 
         <service android:name=".BridgeService" android:exported="false" />
 
-        <!-- edge gestures (Back, quick panel); enabled by BridgeService through the secure accessibility settings -->
-        <service
-            android:name=".PanelGestures"
-            android:label="Panel gestures"
-            android:exported="true"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data android:name="android.accessibilityservice" android:resource="@xml/panel_gestures" />
-        </service>
-
         <receiver
             android:name=".AdminReceiver"
             android:exported="true"

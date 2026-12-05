@@ -155,7 +155,7 @@ namespace PanelBridge
     /// <summary>One RFCOMM link from the phone and the TCP streams it carries.</summary>
     sealed class Link
     {
-        const int HELLO = 1, OPEN = 2, DATA = 3, CLOSE = 4, PING = 5, PONG = 6, TIME = 7, IDLE = 8, NOTE = 9, CARD = 10, MAX_PAYLOAD = 8192;
+        const int HELLO = 1, OPEN = 2, DATA = 3, CLOSE = 4, PING = 5, PONG = 6, TIME = 7, IDLE = 8, NOTE = 9, APPROVALS = 10, DECIDE = 11, MAX_PAYLOAD = 8192;
         static readonly byte[] HelloPayload = Encoding.ASCII.GetBytes("PBBT1");
 
         readonly Socket _bt;
@@ -203,6 +203,13 @@ namespace PanelBridge
                             }
                         case CLOSE: Drop(stream, false); break;
                         case PING: Send(PONG, 0, null, 0); break;
+                        case DECIDE:
+                            {
+                                // the phone's approval card answered a request: posted to the agent off this read loop
+                                string text = Encoding.UTF8.GetString(buf, 0, len);
+                                ThreadPool.QueueUserWorkItem(_ => Program.Decide(text));
+                                break;
+                            }
                         default: break;
                     }
                 }
@@ -268,12 +275,12 @@ namespace PanelBridge
             try { Send(NOTE, 0, p, p.Length); return true; } catch (Exception e) { Close("write: " + e.Message); return false; }
         }
 
-        /// <summary>Whether a PhoneBox permission card is waiting (1 byte), so the phone's note card steps aside.</summary>
-        public bool SendCard(bool waiting)
+        /// <summary>PhoneBox's pending permission / question cards for the phone's approval card, as UTF-8 JSON.</summary>
+        public bool SendApprovals(string json)
         {
             if (Closed) return false;
-            byte[] p = { (byte)(waiting ? 1 : 0) };
-            try { Send(CARD, 0, p, 1); return true; } catch (Exception e) { Close("write: " + e.Message); return false; }
+            byte[] p = Encoding.UTF8.GetBytes(json);
+            try { Send(APPROVALS, 0, p, p.Length); return true; } catch (Exception e) { Close("write: " + e.Message); return false; }
         }
 
         /// <summary>The PC's clock for the phone: 8 bytes UTC Unix ms, then 2 bytes signed UTC offset in minutes.</summary>
@@ -425,20 +432,25 @@ namespace PanelBridge
         static long _attentionUntil;
         static volatile bool _attention;
 
+        /// <summary>The ids of the requests last sent to the phone: a DECIDE frame may only answer one of these.</summary>
+        static volatile HashSet<string> _pendingIds = new HashSet<string>();
+        static readonly AutoResetEvent _pollNow = new AutoResetEvent(false);
+        static readonly System.Text.RegularExpressions.Regex SafeId = new System.Text.RegularExpressions.Regex("^[A-Za-z0-9_-]{1,64}$");
+
         /// <summary>
-        /// Every 2 s, from the agent's local port:
-        /// (1) Is a PhoneBox permission card waiting (GET /api/approvals has items)? The phone is told (CARD frame) so an
-        /// agent's note card steps aside, and while the card waits, and for 60 s after, the idle time sent is 0, so the
-        /// idle clock does not cover it.
+        /// Every 2 s (and at once after a decision), from the agent's local port:
+        /// (1) PhoneBox's pending permission / question cards (GET /api/approvals) go to the phone as an APPROVALS frame
+        /// whenever they change, so the phone draws them in the agent's colour; {"agent":false} when PhoneBox does not
+        /// answer, so the phone shows that the PC side is gone. While a card waits, and for 60 s after, the idle time
+        /// sent is 0, so the idle clock does not cover it.
         /// (2) Agent notes left by the hook script dev\claude-hooks\phone-notify.ps1 as pushed values "phone_note_*" go
         /// to the phone (NOTE frames), oldest first, and are removed once sent. With the link down they wait (their TTL
         /// is 10 minutes).
         /// </summary>
         static void WatchPanel()
         {
-            var noItems = new System.Text.RegularExpressions.Regex("\"items\"\\s*:\\s*\\[\\s*\\]");
             var json = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = 4 * 1024 * 1024 };
-            Link told = null; bool toldCard = false; string lastError = null;
+            Link told = null; string toldState = null; string lastError = null;
             while (true)
             {
                 bool card = false;
@@ -447,11 +459,42 @@ namespace PanelBridge
                     using (var web = new WebClient())
                     {
                         web.Encoding = Encoding.UTF8;
-                        card = !noItems.IsMatch(web.DownloadString("http://127.0.0.1:8765/api/approvals"));
+                        string state, payload;
+                        string answer = null;
+                        try { answer = web.DownloadString("http://127.0.0.1:8765/api/approvals"); } catch (WebException) { }
+                        if (answer == null)
+                        {
+                            _pendingIds = new HashSet<string>();
+                            state = "agent down"; payload = "{\"agent\":false}";
+                        }
+                        else
+                        {
+                            var all = json.Deserialize<Dictionary<string, object>>(answer);
+                            object found;
+                            var list = all != null && all.TryGetValue("items", out found) ? found as System.Collections.IList : null;
+                            var items = new List<Dictionary<string, object>>();
+                            if (list != null) foreach (var o in list) { var item = o as Dictionary<string, object>; if (item != null) items.Add(item); }
+                            var ids = new HashSet<string>();
+                            foreach (var item in items)
+                            {
+                                object v;
+                                if (item.TryGetValue("id", out v) && v is string) ids.Add((string)v);
+                                // one frame holds 64 KB: a very long command is cut for the phone (PhoneBox's own card has it whole)
+                                if (item.TryGetValue("detail", out v) && v is string && ((string)v).Length > 4000) item["detail"] = ((string)v).Substring(0, 3999) + "…";
+                            }
+                            _pendingIds = ids;
+                            card = items.Count > 0;
+                            state = json.Serialize(items);
+                            object now;
+                            string agentNow = all.TryGetValue("now", out now) && now != null ? Convert.ToString(now, System.Globalization.CultureInfo.InvariantCulture) : "0";
+                            payload = "{\"agent\":true,\"now\":" + agentNow + ",\"items\":" + state + "}";
+                            if (Encoding.UTF8.GetByteCount(payload) > 60000) payload = "{\"agent\":true,\"now\":" + agentNow + ",\"items\":" + json.Serialize(items.Take(2).ToList()) + "}";
+                        }
                         var link = _current;
                         if (link != null && !link.Closed)
                         {
-                            if ((link != told || card != toldCard) && link.SendCard(card)) { told = link; toldCard = card; }
+                            if ((link != told || state != toldState) && link.SendApprovals(payload)) { told = link; toldState = state; }
+                            if (answer == null) throw new WebException("PhoneBox agent not answering on 127.0.0.1:8765");
                             var push = json.Deserialize<Dictionary<string, object>>(web.DownloadString("http://127.0.0.1:8765/api/push"));
                             object found;
                             var items = push != null && push.TryGetValue("items", out found) ? found as Dictionary<string, object> : null;
@@ -473,8 +516,36 @@ namespace PanelBridge
                 catch (Exception e) { if (e.Message != lastError) { Log.Write("panel watch: " + e.Message); lastError = e.Message; } }
                 if (card) Interlocked.Exchange(ref _attentionUntil, System.Diagnostics.Stopwatch.GetTimestamp() + 60 * System.Diagnostics.Stopwatch.Frequency);
                 if (card != _attention) { _attention = card; Log.Write(card ? "a permission card is waiting: panel kept awake" : "no permission card waiting"); }
-                Thread.Sleep(2000);
+                _pollNow.WaitOne(2000);
             }
+        }
+
+        /// <summary>
+        /// A DECIDE frame from the phone's approval card: {"id","decision","value"}. Only for a request that is waiting
+        /// (sent in the last APPROVALS frame), only PhoneBox's own answers (allow, deny, always, skip, answer); posted
+        /// to the agent's local port, where the agent checks it against the card as it does for PhoneBox's phone app.
+        /// </summary>
+        internal static void Decide(string text)
+        {
+            try
+            {
+                var d = new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Dictionary<string, object>>(text);
+                object o;
+                string id = d != null && d.TryGetValue("id", out o) ? o as string : null;
+                string decision = d != null && d.TryGetValue("decision", out o) ? o as string : null;
+                string value = d != null && d.TryGetValue("value", out o) ? o as string : null;
+                if (id == null || !SafeId.IsMatch(id) || !_pendingIds.Contains(id)) { Log.Write("decision refused: no such waiting request"); return; }
+                if (decision != "allow" && decision != "deny" && decision != "always" && decision != "skip" && decision != "answer")
+                { Log.Write("decision refused: unknown answer"); return; }
+                if (decision == "answer" && (string.IsNullOrEmpty(value) || value.Length > 4000)) { Log.Write("decision refused: bad answer value"); return; }
+                string query = decision == "answer" ? "decision=answer&value=" + Uri.EscapeDataString(value) : "decision=" + decision;
+                using (var web = new WebClient())
+                    web.UploadString("http://127.0.0.1:8765/api/approvals/" + Uri.EscapeDataString(id) + "?" + query, "POST", "");
+                Log.Write("decision from the phone: " + id + " " + decision); // never the answer's text
+            }
+            catch (WebException e) { Log.Write("decision not taken by the agent: " + e.Message); }
+            catch (Exception e) { Log.Write("decision: " + e.Message); }
+            finally { _pollNow.Set(); }
         }
 
         /// <summary>Every 5 s, and at once when input comes back after an idle spell: the PC's idle time to the phone.</summary>

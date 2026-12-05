@@ -291,6 +291,57 @@ Battery saver → PhoneBox → No restrictions, plus Autostart on, for a setting
   `dev\android-sdk` (re-downloadable), build outputs (`out\`), logs.
 - Sent to the Recycle Bin: dev\downloads (SDK zips), dev\phonebox (PhoneBox source clone), the PAN scripts, one-off
   fix scripts, logs, screen-annotated.png, phone-battery-tile.html, bridge builds v1-v4.
+- Working copy: clone the repository (`gh repo clone AfifJZ/redmi9c-panel`) and put the Android SDK in
+  dev\android-sdk before a phone-app build.
+
+## Own approval card, offline clock, USB debugging guard (2026-12-05)
+- PhoneBox's permission / question card has fixed colours (Allow green) inside its APK, which can't be changed
+  without rebuilding PhoneBox (new signature: re-pairing, no more updates from the agent). Its buttons sat on the
+  left because of `display.controlsSide = left` (set earlier for the gap beside the camera band).
+- Panel settings 1.13 (ApprovalCard.java) draws PhoneBox's first pending request itself, over PhoneBox's card: the
+  agent's colour and logo (Claude Code orange robot, Codex white knot, OpenCode violet, WorkBuddy green), kind chip,
+  project · folder · "1 of N", time left before the PC asks, title, description, detail, high-risk badge; buttons on
+  the right: Deny / Allow (high-risk: Allow twice) / Allow always when offered; question choices as buttons; Got it /
+  Done for questions answered at the PC. "PhoneBox card" (or "Type an answer") hands that request to PhoneBox's own
+  card (typed answers). A stray tap beside it does nothing.
+- Answers: phone → DECIDE frame → PC bridge → `POST http://127.0.0.1:8765/api/approvals/{id}?decision=...`. The
+  bridge takes only ids from its last APPROVALS frame and only allow/deny/always/skip/answer (value <= 4000 chars);
+  the agent checks it like PhoneBox's own answers. Logged in PhoneBoxBtBridge.log without answer text.
+  Tested: a test permission card was allowed from the phone card (two taps, high risk) and the hook got "allow".
+- PhoneBox only offers a card while its panel is in front (phone seen in the last 5 s): with Panel settings open,
+  prompts stay on the PC.
+- Offline clock: 20 s after the Bluetooth link drops ("PC not connected") or PhoneBox stops answering on the PC
+  ("PhoneBox is not running on the PC", APPROVALS `agent:false`), instead of waiting the idle-clock minutes. PhoneBox
+  keeps its last readings (CPU, GPU, RAM, network) on screen without a PC; the clock covers them.
+- Incident: USB debugging went off on the phone at about 04:41 (cause unknown; the phone showed as USB PID FF08,
+  charging only). Turned back on by the user: Panel settings > Pair new device (opens the 10-min Settings window) or
+  About & system > Advanced, then Settings > Additional settings > Developer options > USB debugging.
+- 1.14 tried to turn USB debugging back on from the lockdown loop; it made adb flap and did not stop the switch-offs,
+  so 1.15 removed it again.
+- Recordings (USB props polled every second): adb_enabled=1, sys.usb.config=adb up to the last second; the switch-off
+  is not logged. It lined up with PhoneBox coming to the front (pinned, or after Back), and the phone then shows as
+  USB PID FF08 (charging only). Still open; turning it on: Settings > Additional settings > Developer options.
+
+## No kiosk lock, MIUI pull-down, MIUI-style Panel settings (2026-12-05, Panel settings 1.15-1.18)
+- User's choice: MIUI's own gestures/pull-down over the panel's own. MIUI 12.0 gestures need MIUI's launcher, so:
+  - 1.15 removed the edge gestures (Back swipes) and the pull-down quick panel (PanelGestures service and its
+    toggle); its accessibility entry is dropped on start.
+  - 1.16 removed the lock task kiosk and the 10-minute maintenance window: lock task blocks MIUI's quick tiles.
+    PhoneBox stays the permanent home app; keyguard off, accounts and phone features restricted as before; status bar
+    on; "Android Settings" opens Settings directly; the link notification is IMPORTANCE_MIN ("PC link").
+  - PhoneBox setting `display.pin` turned off: without the kiosk it became screen pinning (blocked other screens).
+- MIUI quick tiles (`settings put secure sysui_qs_tiles`): bt, autobrightness, rotation, flashlight, mute,
+  quietmode, papermode, night, screenlock, screenshot, batterysaver, edit. Before:
+  cell,wifi,flashlight,mute,screenshot,bt,autobrightness,airplane,screenlock,gps,rotation,scanner,papermode,night,
+  quietmode,batterysaver,(superpower, mishare, nearby sharing),vibrate,hotspot,edit.
+- Auto-rotate on (`settings put system accelerometer_rotation 1`): PhoneBox and Panel settings stay landscape
+  (sensorLandscape); MIUI Settings follows the phone, so it can be used upright. MIUI Settings itself can't be
+  changed (signed system app, read-only system, locked bootloader).
+- 1.17/1.18: Panel settings restyled after MIUI 12 Settings (dark): colours sampled from its screens (background
+  #000000, text #E6E6E6, MIUI blue #0D84FF), centred title with back arrow, upper-case section headers, rows with
+  round coloured icons, chevrons, MIUI-blue switches and sliders, two columns. rea (`npx rea-agents`, CLI only) was
+  installed; its Android decoding needs apktool (not installed), so the look came from screenshots and aapt2.
+  Panel settings, the note and approval cards and the idle clock opt out of MIUI's forced dark mode.
 
 ## Accounts
 A Google and a Mi account were signed in to enable "Install via USB". Device-owner (full kiosk lock)

@@ -35,7 +35,10 @@ final class IdleClock {
     private static View view;
     private static TextView time, date, note;
     private static BatteryView battery;
-    private static boolean dismissed, offline;
+    private static boolean dismissed, offline, linkUp, agentUp = true;
+    private static String offlineNote = "PC not connected";
+    /** How long the PC may be gone (link down, or PhoneBox not answering on it) before the clock shows. */
+    private static final long OFFLINE_AFTER_MS = 20_000;
     private static int lastIdle;
     private static Runnable offlineTimer;
 
@@ -46,26 +49,46 @@ final class IdleClock {
     static int minutes(Context c) { return prefs(c).getInt(PREF_MIN, 5); }
     private static android.content.SharedPreferences prefs(Context c) { return c.getSharedPreferences(BridgeService.PREFS, Context.MODE_PRIVATE); }
 
-    /** The link to the PC is down (any thread): after the chosen minutes without it, the clock shows (PC asleep, off or away). */
+    /**
+     * The link to the PC is down (any thread): 20 s later the clock shows "PC not connected" (PC asleep, off or away)
+     * instead of the panel's last readings, which PhoneBox keeps on screen without a PC.
+     */
     static void onLinkDown(Context ctx) {
         Context c = ctx.getApplicationContext();
+        MAIN.post(() -> { linkUp = false; goOffline(c, "PC not connected"); });
+    }
+
+    /** The link is back (any thread): an offline clock goes, unless PhoneBox on the PC is still not answering. */
+    static void onLinkUp(Context ctx) {
+        MAIN.post(() -> { linkUp = true; agentUp = true; backOnline(); });
+    }
+
+    /** Whether PhoneBox's agent answers on the PC, from the PC bridge (any thread); the link itself may be fine. */
+    static void onAgentState(Context ctx, boolean up) {
+        Context c = ctx.getApplicationContext();
         MAIN.post(() -> {
-            if (offlineTimer != null) return;
-            offlineTimer = () -> {
-                offlineTimer = null;
-                offline = true;
-                if (wanted(c) && !dismissed) show(c, -1);
-            };
-            MAIN.postDelayed(offlineTimer, minutes(c) * 60_000L); // the same wait as for an idle PC
+            if (up == agentUp) return;
+            agentUp = up;
+            if (!up) goOffline(c, "PhoneBox is not running on the PC");
+            else if (linkUp) backOnline();
         });
     }
 
-    /** The link is back (any thread): an offline clock goes; the PC's idle time decides again. */
-    static void onLinkUp(Context ctx) {
-        MAIN.post(() -> {
-            if (offlineTimer != null) { MAIN.removeCallbacks(offlineTimer); offlineTimer = null; }
-            if (offline) { offline = false; dismissed = false; hide(); }
-        });
+    private static void goOffline(Context c, String note) {
+        offlineNote = note;
+        if (offline) { if (view != null) show(c, -1); return; }
+        if (offlineTimer != null) return;
+        offlineTimer = () -> {
+            offlineTimer = null;
+            offline = true;
+            if (wanted(c) && !dismissed) show(c, -1);
+        };
+        MAIN.postDelayed(offlineTimer, OFFLINE_AFTER_MS);
+    }
+
+    private static void backOnline() {
+        if (offlineTimer != null) { MAIN.removeCallbacks(offlineTimer); offlineTimer = null; }
+        if (offline) { offline = false; dismissed = false; hide(); }
     }
 
     /** The PC's idle time from the bridge (any thread). */
@@ -73,6 +96,8 @@ final class IdleClock {
         Context c = ctx.getApplicationContext();
         MAIN.post(() -> {
             int threshold = minutes(c) * 60;
+            // PhoneBox is gone (not answering on the PC): its readings are stale, so the offline clock stays (a tap hides it)
+            if (offline) { lastIdle = seconds; if (wanted(c) && !dismissed) show(c, -1); return; }
             if (seconds < lastIdle || seconds < threshold) dismissed = false; // input on the PC re-arms the clock
             lastIdle = seconds;
             if (wanted(c) && seconds >= threshold && !dismissed) show(c, seconds);
@@ -81,13 +106,14 @@ final class IdleClock {
     }
 
     private static void show(Context c, int idleSeconds) {
-        if (NoteCard.showing()) return; // an agent's note waits to be read: it stays in front
+        if (NoteCard.showing() || ApprovalCard.showing()) return; // an agent's note or question stays in front
         if (view == null) {
             if (!Settings.canDrawOverlays(c)) return;
             LinearLayout root = new LinearLayout(c);
             root.setOrientation(LinearLayout.VERTICAL);
             root.setGravity(Gravity.CENTER);
             root.setBackgroundColor(Color.BLACK);
+            root.setForceDarkAllowed(false);
             time = text(c, 150, TEXT, Typeface.create("sans-serif-medium", Typeface.BOLD));
             time.setIncludeFontPadding(false);
             date = text(c, 26, ACCENT, Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -119,7 +145,7 @@ final class IdleClock {
                 tick(c);
             } catch (Exception e) { Log.w(BridgeService.TAG, "idle clock: " + e.getMessage()); view = null; return; }
         }
-        note.setText(idleSeconds < 0 ? "PC not connected" : "PC idle " + idleSeconds / 60 + " min");
+        note.setText(idleSeconds < 0 ? offlineNote : "PC idle " + idleSeconds / 60 + " min");
     }
 
     private static void tick(Context c) {
@@ -158,7 +184,10 @@ final class IdleClock {
     static void setMinutes(Context c, int minutes) { prefs(c).edit().putInt(PREF_MIN, minutes).apply(); }
 
     /** A row of minute chips (1, 2, 5, 10, 15, 30) for "show the clock after"; the chosen one is filled. */
-    static LinearLayout minuteChips(Context c) {
+    static LinearLayout minuteChips(Context c) { return minuteChips(c, ACCENT); }
+
+    /** The same chips, filled with [accent] when chosen (Panel settings uses MIUI blue). */
+    static LinearLayout minuteChips(Context c, int accent) {
         LinearLayout row = new LinearLayout(c);
         row.setOrientation(LinearLayout.HORIZONTAL);
         TextView[] chips = new TextView[CHOICES.length];
@@ -174,23 +203,23 @@ final class IdleClock {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             lp.setMargins(0, dp(c, 4), dp(c, 6), dp(c, 4));
             chip.setLayoutParams(lp);
-            chip.setOnClickListener(v -> { setMinutes(c, m); paint(c, chips); });
+            chip.setOnClickListener(v -> { setMinutes(c, m); paint(c, chips, accent); });
             chips[i] = chip;
             row.addView(chip);
         }
-        paint(c, chips);
+        paint(c, chips, accent);
         return row;
     }
 
-    private static void paint(Context c, TextView[] chips) {
+    private static void paint(Context c, TextView[] chips, int accent) {
         int chosen = minutes(c);
         for (int i = 0; i < chips.length; i++) {
             android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
             bg.setCornerRadius(dp(c, 10));
             boolean on = CHOICES[i] == chosen;
-            if (on) bg.setColor(ACCENT); else bg.setStroke(dp(c, 1), 0xFF3A4A52);
+            if (on) bg.setColor(accent); else bg.setStroke(dp(c, 1), 0xFF3A3A3A);
             chips[i].setBackground(bg);
-            chips[i].setTextColor(on ? 0xFF0B1416 : TEXT);
+            chips[i].setTextColor(on ? 0xFFFFFFFF : TEXT);
         }
     }
 

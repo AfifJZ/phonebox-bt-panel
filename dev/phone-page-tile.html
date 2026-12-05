@@ -74,7 +74,7 @@
     $('wrap').className = 'wrap' + (editing ? ' edit' : '');
     $('edit').className = editing ? 'on' : '';
     $('editText').textContent = editing ? 'Done' : 'Choose';
-    $('count').textContent = editing ? shown.length + ' of ' + names.length + ' shown' : (names.length ? shown.length + ' apps' : '');
+    $('count').textContent = editing ? shown.length + ' of ' + names.length + ' shown' : (names.length ? shown.length + (shown.length === 1 ? ' app' : ' apps') : '');
     box.innerHTML = '';
     if (!names.length) { box.innerHTML = '<span class="hint">Waiting for the laptop’s apps…</span>'; return; }
     if (!list.length) { box.innerHTML = '<span class="hint">Tap Choose to pick the laptop apps shown here.</span>'; return; }

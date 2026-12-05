@@ -352,6 +352,26 @@ Battery saver → PhoneBox → No restrictions, plus Autostart on, for a setting
 - The "PC idle N min" line on the clock is gone; the toggle reads "Big clock when not in use".
 - Tested: offline clock appeared, touches every 9 s kept it away, back 30 s after the last touch, gone on link up.
 
+## Landscape Settings (2026-12-05, Panel settings 1.20-1.23)
+- New screen "Settings (landscape)" (SettingsActivity; own icon on PhoneBox's Phone page; Panel settings > All settings
+  (landscape)). An alternative to MIUI Settings, which stays as it is. MIUI's main menu was read from Settings.apk
+  (res/xml/settings_headers.xml via aapt2; rea needs apktool for Android, not installed) and trimmed at the user's
+  request to: My device, Bluetooth, Display, Sound & vibration, Notifications, Battery & performance, Apps, Security,
+  Additional settings. Shared MIUI look in MiuiUi.java.
+- Native pages (this app as device owner): Display (brightness, auto, sleep, camera band, auto-rotate), Sound (5
+  volumes, Do not disturb when allowed), Bluetooth (on/off with a warning, PC link, paired devices), Battery (level,
+  state, temperature, voltage, health), My device (model, MIUI, Android, CPU, RAM, storage, kernel, up time), Apps
+  (launchable apps -> MIUI app info), Additional settings, Developer options (USB debugging, stay awake while charging,
+  animation speed).
+- MIUI pages open directly through `com.android.settings/.SubSettings` with `:settings:show_fragment` (e.g.
+  FullScreenDisplaySettings = system navigation). Display links: Full screen display, Dark theme, Reading mode, Colour
+  scheme, Text size, Control center & Notification shade, all display settings. Additional settings: every entry of
+  MIUI's own list (other_personal_settings.xml) in its order; entries whose app is gone are left out.
+- Can't be rebuilt (only Xiaomi's signed apps may change them): per-app notifications, system language, MIUI Security
+  extras, possibly dark mode; they open MIUI's page.
+- The shown page survives the screen being rebuilt (MIUI pages turn the phone upright).
+- Restarting the phone (Panel settings > Restart) brought USB debugging back when it was stuck at charging-only.
+
 ## Accounts
 A Google and a Mi account were signed in to enable "Install via USB". Device-owner (full kiosk lock)
 needs zero accounts: sign out of both before `dpm set-device-owner`.

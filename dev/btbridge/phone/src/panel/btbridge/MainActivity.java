@@ -172,7 +172,8 @@ public class MainActivity extends Activity {
         timeDetail = summary("");
         timeDetail.setPadding(dp(56), 0, 0, dp(8));
         col.addView(timeDetail);
-        col.addView(switchRow(0xFF5856D6, "⏰", "Big clock when the PC is idle or away", null, IdleClock.wanted(this),
+        col.addView(switchRow(0xFF5856D6, "⏰", "Big clock when not in use",
+                summary("When the PC and the phone are both idle, or the PC is gone"), IdleClock.wanted(this),
                 (b, on) -> IdleClock.setWanted(this, on)));
         TextView after = summary("Show it after");
         after.setPadding(dp(56), dp(2), 0, dp(4));

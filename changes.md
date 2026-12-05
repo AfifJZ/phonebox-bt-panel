@@ -343,6 +343,15 @@ Battery saver → PhoneBox → No restrictions, plus Autostart on, for a setting
   installed; its Android decoding needs apktool (not installed), so the look came from screenshots and aapt2.
   Panel settings, the note and approval cards and the idle clock opt out of MIUI's forced dark mode.
 
+
+## Idle clock counts phone touches (2026-12-05, Panel settings 1.19)
+- The big clock now shows only when the PC (keyboard/mouse, IDLE frames) and the phone (touches) have both been idle
+  for the chosen minutes; a touch on the phone hides it at once. Touches are seen by a 1x1 transparent overlay with
+  FLAG_WATCH_OUTSIDE_TOUCH (ACTION_OUTSIDE, no coordinates or content).
+- PC gone (link down / PhoneBox not answering): clock after 20 s with the reason; a touch hides it for 30 s.
+- The "PC idle N min" line on the clock is gone; the toggle reads "Big clock when not in use".
+- Tested: offline clock appeared, touches every 9 s kept it away, back 30 s after the last touch, gone on link up.
+
 ## Accounts
 A Google and a Mi account were signed in to enable "Install via USB". Device-owner (full kiosk lock)
 needs zero accounts: sign out of both before `dpm set-device-owner`.

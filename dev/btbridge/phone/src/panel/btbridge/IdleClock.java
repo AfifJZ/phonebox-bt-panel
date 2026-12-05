@@ -12,10 +12,12 @@ import android.graphics.Typeface;
 import android.os.BatteryManager;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.format.DateFormat;
 import android.util.Log;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.LinearLayout;
@@ -24,43 +26,93 @@ import android.widget.TextView;
 import java.util.Date;
 
 /**
- * A bold, bright clock over the panel while the PC has had no keyboard or mouse input for a while (5 minutes by
- * default). The PC bridge sends its idle time (IDLE frames); input on the PC, or a tap on the clock, brings the panel
- * back. Drawn as an overlay (the same permission as the camera band).
+ * A bold, bright clock over the panel when nobody is using it: no keyboard or mouse input on the PC (the bridge sends
+ * the PC's idle time in IDLE frames) and no touch on the phone, both for the chosen minutes (5 by default). A touch on
+ * the phone, or input on the PC, brings the panel back. When the PC is gone (link down, or PhoneBox not answering on
+ * it) the clock shows after 20 s with the reason, as PhoneBox keeps its last readings on screen; a touch hides it for
+ * 30 s. Drawn as an overlay (the same permission as the camera band); phone touches are seen by a 1-pixel overlay that
+ * receives ACTION_OUTSIDE for touches anywhere else, and reads nothing of them.
  */
 final class IdleClock {
     static final String PREF = "idle_clock", PREF_MIN = "idle_clock_minutes";
     private static final int TEXT = 0xFFF1F5F7, MUTED = 0xFF9FB0B6, ACCENT = 0xFF2DD4BF;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
-    private static View view;
+    /** How long the PC may be gone before the clock shows, and how long a touch keeps that clock away. */
+    private static final long OFFLINE_AFTER_MS = 20_000, OFFLINE_TOUCH_MS = 30_000;
+    private static View view, watcher;
     private static TextView time, date, note;
     private static BatteryView battery;
-    private static boolean dismissed, offline, linkUp, agentUp = true;
+    private static boolean linkUp, agentUp = true, started;
     private static String offlineNote = "PC not connected";
-    /** How long the PC may be gone (link down, or PhoneBox not answering on it) before the clock shows. */
-    private static final long OFFLINE_AFTER_MS = 20_000;
-    private static int lastIdle;
-    private static Runnable offlineTimer;
+    private static long offlineSince; // SystemClock.elapsedRealtime() when the PC went away; 0 while it is there
+    private static long lastTouch = SystemClock.elapsedRealtime();
+    private static int pcIdle; // seconds, from the last IDLE frame
+    private static Runnable tickRun;
 
     private IdleClock() { }
 
     static boolean wanted(Context c) { return prefs(c).getBoolean(PREF, true); }
-    static void setWanted(Context c, boolean on) { prefs(c).edit().putBoolean(PREF, on).apply(); if (!on) MAIN.post(IdleClock::hide); }
+    static void setWanted(Context c, boolean on) {
+        prefs(c).edit().putBoolean(PREF, on).apply();
+        Context a = c.getApplicationContext();
+        MAIN.post(() -> evaluate(a));
+    }
     static int minutes(Context c) { return prefs(c).getInt(PREF_MIN, 5); }
     private static android.content.SharedPreferences prefs(Context c) { return c.getSharedPreferences(BridgeService.PREFS, Context.MODE_PRIVATE); }
 
-    /**
-     * The link to the PC is down (any thread): 20 s later the clock shows "PC not connected" (PC asleep, off or away)
-     * instead of the panel's last readings, which PhoneBox keeps on screen without a PC.
-     */
-    static void onLinkDown(Context ctx) {
+    /** Starts the touch watcher and the check every 5 s (BridgeService.onCreate; safe to call again). */
+    static void start(Context ctx) {
         Context c = ctx.getApplicationContext();
-        MAIN.post(() -> { linkUp = false; goOffline(c, "PC not connected"); });
+        MAIN.post(() -> {
+            if (started) return;
+            started = true;
+            addWatcher(c);
+            Runnable check = new Runnable5(c);
+            MAIN.post(check);
+        });
     }
 
-    /** The link is back (any thread): an offline clock goes, unless PhoneBox on the PC is still not answering. */
+    /** The check every 5 s: the phone's idle time grows without any frame from the PC. */
+    static final class Runnable5 implements Runnable {
+        private final Context c;
+        Runnable5(Context c) { this.c = c; }
+        @Override public void run() { evaluate(c); MAIN.postDelayed(this, 5000); }
+    }
+
+    private static void addWatcher(Context c) {
+        if (watcher != null || !Settings.canDrawOverlays(c)) return;
+        View w = new View(c);
+        w.setOnTouchListener((v, e) -> {
+            if (e.getActionMasked() == MotionEvent.ACTION_OUTSIDE || e.getActionMasked() == MotionEvent.ACTION_DOWN) touched(c);
+            return false;
+        });
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(1, 1,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                        | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+                PixelFormat.TRANSLUCENT);
+        lp.gravity = Gravity.TOP | Gravity.START;
+        lp.setTitle("PanelTouchWatcher");
+        try { ((WindowManager) c.getSystemService(Context.WINDOW_SERVICE)).addView(w, lp); watcher = w; }
+        catch (Exception e) { Log.w(BridgeService.TAG, "touch watcher: " + e.getMessage()); }
+    }
+
+    /** A touch on the phone (main thread): the panel is in use. */
+    private static void touched(Context c) {
+        lastTouch = SystemClock.elapsedRealtime();
+        if (view != null) hide();
+    }
+
+    /** The link to the PC is down (any thread). */
+    static void onLinkDown(Context ctx) {
+        Context c = ctx.getApplicationContext();
+        MAIN.post(() -> { linkUp = false; away(c, "PC not connected"); });
+    }
+
+    /** The link is back (any thread). */
     static void onLinkUp(Context ctx) {
-        MAIN.post(() -> { linkUp = true; agentUp = true; backOnline(); });
+        Context c = ctx.getApplicationContext();
+        MAIN.post(() -> { linkUp = true; agentUp = true; offlineSince = 0; evaluate(c); });
     }
 
     /** Whether PhoneBox's agent answers on the PC, from the PC bridge (any thread); the link itself may be fine. */
@@ -69,43 +121,41 @@ final class IdleClock {
         MAIN.post(() -> {
             if (up == agentUp) return;
             agentUp = up;
-            if (!up) goOffline(c, "PhoneBox is not running on the PC");
-            else if (linkUp) backOnline();
+            if (!up) away(c, "PhoneBox is not running on the PC");
+            else if (linkUp) { offlineSince = 0; evaluate(c); }
         });
     }
 
-    private static void goOffline(Context c, String note) {
-        offlineNote = note;
-        if (offline) { if (view != null) show(c, -1); return; }
-        if (offlineTimer != null) return;
-        offlineTimer = () -> {
-            offlineTimer = null;
-            offline = true;
-            if (wanted(c) && !dismissed) show(c, -1);
-        };
-        MAIN.postDelayed(offlineTimer, OFFLINE_AFTER_MS);
-    }
-
-    private static void backOnline() {
-        if (offlineTimer != null) { MAIN.removeCallbacks(offlineTimer); offlineTimer = null; }
-        if (offline) { offline = false; dismissed = false; hide(); }
+    private static void away(Context c, String why) {
+        offlineNote = why;
+        if (offlineSince == 0) offlineSince = SystemClock.elapsedRealtime();
+        evaluate(c);
     }
 
     /** The PC's idle time from the bridge (any thread). */
     static void onPcIdle(Context ctx, int seconds) {
         Context c = ctx.getApplicationContext();
-        MAIN.post(() -> {
-            int threshold = minutes(c) * 60;
-            // PhoneBox is gone (not answering on the PC): its readings are stale, so the offline clock stays (a tap hides it)
-            if (offline) { lastIdle = seconds; if (wanted(c) && !dismissed) show(c, -1); return; }
-            if (seconds < lastIdle || seconds < threshold) dismissed = false; // input on the PC re-arms the clock
-            lastIdle = seconds;
-            if (wanted(c) && seconds >= threshold && !dismissed) show(c, seconds);
-            else hide();
-        });
+        MAIN.post(() -> { pcIdle = seconds; evaluate(c); });
     }
 
-    private static void show(Context c, int idleSeconds) {
+    /** Shows or hides the clock from the PC's and the phone's idle times and whether the PC is there (main thread). */
+    private static void evaluate(Context c) {
+        long now = SystemClock.elapsedRealtime();
+        long phoneIdleMs = now - lastTouch;
+        boolean show;
+        String text;
+        if (offlineSince != 0) {
+            show = now - offlineSince >= OFFLINE_AFTER_MS && phoneIdleMs >= OFFLINE_TOUCH_MS;
+            text = offlineNote;
+        } else {
+            long idleMs = Math.min(pcIdle * 1000L, phoneIdleMs);
+            show = idleMs >= minutes(c) * 60_000L;
+            text = "";
+        }
+        if (show && wanted(c)) show(c, text); else hide();
+    }
+
+    private static void show(Context c, String text) {
         if (NoteCard.showing() || ApprovalCard.showing()) return; // an agent's note or question stays in front
         if (view == null) {
             if (!Settings.canDrawOverlays(c)) return;
@@ -130,7 +180,7 @@ final class IdleClock {
             LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             rp.topMargin = dp(c, 22);
             root.addView(row, rp);
-            root.setOnClickListener(v -> { dismissed = true; hide(); });
+            root.setOnClickListener(v -> touched(c));
             WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                     WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
                     WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -142,10 +192,13 @@ final class IdleClock {
             try {
                 ((WindowManager) c.getSystemService(Context.WINDOW_SERVICE)).addView(root, lp);
                 view = root;
+                tickRun = () -> tick(c);
                 tick(c);
             } catch (Exception e) { Log.w(BridgeService.TAG, "idle clock: " + e.getMessage()); view = null; return; }
         }
-        note.setText(idleSeconds < 0 ? offlineNote : "PC idle " + idleSeconds / 60 + " min");
+        // only the reason the PC is gone; an idle panel needs no words
+        note.setText(text);
+        note.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
     private static void tick(Context c) {
@@ -159,10 +212,11 @@ final class IdleClock {
             int st = b.getIntExtra(BatteryManager.EXTRA_STATUS, 0);
             battery.set(level, st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_FULL);
         }
-        MAIN.postDelayed(() -> tick(c), 1000);
+        MAIN.postDelayed(tickRun, 1000);
     }
 
     static void hide() {
+        if (tickRun != null) MAIN.removeCallbacks(tickRun);
         if (view == null) return;
         try { ((WindowManager) view.getContext().getSystemService(Context.WINDOW_SERVICE)).removeView(view); } catch (Exception ignored) { }
         view = null;

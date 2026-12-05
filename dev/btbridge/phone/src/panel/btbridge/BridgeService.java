@@ -66,7 +66,8 @@ public class BridgeService extends Service {
         new Thread(() -> lockdownLoop(), "lockdown").start();
         cameraBand = new CameraBand(this);
         cameraBand.start();
-        IdleClock.onLinkDown(this); // no link yet: the clock shows if none comes within a minute
+        IdleClock.start(this);
+        IdleClock.onLinkDown(this); // no link yet: the clock shows if none comes within 20 s
         dropGestureService(this);
     }
 

@@ -16,6 +16,8 @@ Bluetooth link to the PC instead of a cable or Wi-Fi.
     `deploy.ps1` installs it with the hook script into `%LOCALAPPDATA%\PhoneBox\bt-bridge` and restarts it.
 - `dev/claude-hooks/phone-notify.ps1` — Claude Code / Codex hook: the agent's message as a card on the phone.
 - `dev/clock-tile.html`, `dev/media-tile.html` — PhoneBox Custom HTML widgets for the Home clock and Now playing.
+- `dev/notifs-page.py`, `dev/notifs-page-tile.html` — PhoneBox's Notifications page (the list lives in the PC
+  bridge, `pc\NotifHistory.cs`).
 - `dev/phone-page.py`, `dev/phone-page-tile.html` — PhoneBox's Phone page: Phone (Settings, Security) top left, the
   chosen laptop apps with their own icons round it (`python -I dev\phone-page.py backup.json`). The PC bridge
   (`pc\LaptopApps.cs`) lists the Start menu apps and pushes them; Start menu "Panel laptop apps" chooses them on the PC.

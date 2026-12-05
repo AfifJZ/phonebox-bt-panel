@@ -74,7 +74,9 @@ namespace PanelBridge
                                 { "session", "" }, { "sessionId", "win:" + (aumid.Length > 0 ? aumid : app) }, { "text", text },
                                 { "at", n.CreationTime.ToUnixTimeMilliseconds() } };
                             if (icon != null) note["icon"] = icon;
-                            if (l.SendNote(json.Serialize(note))) Log.Write("windows notification sent to the phone: " + app); // never its text
+                            if (!l.SendNote(json.Serialize(note))) continue;
+                            Log.Write("windows notification sent to the phone: " + app); // never its text
+                            NotifHistory.Add("windows", app.Length > 0 ? app : "Laptop", aumid, text, n.CreationTime.ToUnixTimeMilliseconds(), icon);
                         }
                         seen.IntersectWith(toasts.Select(n => n.Id)); // the ids Windows still holds: keeps the set small
                     }

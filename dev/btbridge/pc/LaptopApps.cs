@@ -5,6 +5,7 @@
 //   PhoneBoxBtBridge.exe --phone-app N  opens phone app N (0 Settings, 1 Security) through the running bridge's link
 //   PhoneBoxBtBridge.exe --icons L   the phone's Choose mode shows letter L (1 A .. 26 Z, 27 others; 0 done): the
 //                                    icons of that letter's apps are pushed as "laptop_icons_pick" for 3 minutes
+//   PhoneBoxBtBridge.exe --notif N   the Notifications page: 0 clears all, N removes notification N (NotifHistory.cs)
 //   PhoneBoxBtBridge.exe --choose    a window on the PC to choose the apps (Start menu: "Panel laptop apps")
 // PhoneBox passes N as the last argument (a shortcut whose value has a range). The running bridge keeps the list in
 // laptop-apps.json, the chosen apps (their AppIDs) in laptop-chosen.json, both next to the exe, and pushes
@@ -64,13 +65,14 @@ namespace PanelBridge
             if (args.Length == 0) return false;
             string cmd = args[0];
             if (cmd == "--choose") { Choose(); return true; }
-            if (cmd != "--open" && cmd != "--pick" && cmd != "--phone-app" && cmd != "--icons") return false;
+            if (cmd != "--open" && cmd != "--pick" && cmd != "--phone-app" && cmd != "--icons" && cmd != "--notif") return false;
             int n;
             if (args.Length < 2 || !int.TryParse(args[args.Length - 1], out n) || n < 0) { Log.Write(cmd + ": no number"); return true; }
             try
             {
                 if (cmd == "--phone-app") { if (n <= 1) Send("phone " + n); return true; }
                 if (cmd == "--icons") { if (n <= 27) Send("icons " + n); return true; }
+                if (cmd == "--notif") { if (n <= 999999) Send("notif " + n); return true; }
                 var apps = ReadList();
                 if (n >= apps.Count) { Log.Write(cmd + " " + n + ": no such app"); return true; }
                 var app = apps[n];
@@ -135,6 +137,8 @@ namespace PanelBridge
                             _pickLetter = letter; _pickUntil = DateTime.UtcNow.AddMinutes(3);
                             Reload.Set();
                         }
+                        else if (line.StartsWith("notif ") && int.TryParse(line.Substring(6), out letter) && letter >= 0 && letter <= 999999)
+                            NotifHistory.Command(letter);
                         else if (line == "phone 0" || line == "phone 1")
                         {
                             var l = link();
@@ -269,6 +273,33 @@ namespace PanelBridge
         {
             char c = name.Length > 0 ? char.ToUpperInvariant(name[0]) : '#';
             return c >= 'A' && c <= 'Z' ? c - 'A' + 1 : 27;
+        }
+
+        static List<LaptopApp> _cached; static DateTime _cachedAt;
+        static List<LaptopApp> Cached()
+        {
+            try
+            {
+                var t = File.GetLastWriteTimeUtc(ListPath);
+                if (_cached == null || t != _cachedAt) { _cached = ReadList(); _cachedAt = t; }
+            }
+            catch (Exception) { if (_cached == null) _cached = new List<LaptopApp>(); }
+            return _cached;
+        }
+
+        /// <summary>A Windows app's index in the pushed list (what laptop-open takes), or -1.</summary>
+        public static int IndexOf(string aumid)
+        {
+            if (string.IsNullOrEmpty(aumid)) return -1;
+            var list = Cached();
+            return list.FindIndex(a => string.Equals(a.Id, aumid, StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>The AppID of the Start menu app with this name, or null.</summary>
+        public static string FindId(string name)
+        {
+            var a = Cached().FirstOrDefault(x => string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase));
+            return a == null ? null : a.Id;
         }
 
         static List<LaptopApp> ReadList()

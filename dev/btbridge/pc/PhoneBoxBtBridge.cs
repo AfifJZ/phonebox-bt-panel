@@ -6,7 +6,7 @@
 //        /r:System.Windows.Forms.dll /r:Microsoft.CSharp.dll /r:System.Core.dll /r:System.Runtime.dll
 //        /r:%WINDIR%\System32\WinMetadata\Windows.UI.winmd /r:%WINDIR%\System32\WinMetadata\Windows.Foundation.winmd
 //        /r:%WINDIR%\System32\WinMetadata\Windows.ApplicationModel.winmd
-//        /out:out\PhoneBoxBtBridge.exe PhoneBoxBtBridge.cs LaptopApps.cs Notifications.cs
+//        /out:out\PhoneBoxBtBridge.exe PhoneBoxBtBridge.cs LaptopApps.cs Notifications.cs NotifHistory.cs
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -404,6 +404,7 @@ namespace PanelBridge
                 var watcher = new Thread(WatchPanel); watcher.IsBackground = true; watcher.Start();
                 var cover = new Thread(PushMediaArt); cover.IsBackground = true; cover.Start();
                 LaptopApps.Start(() => _current);
+                ThreadPool.QueueUserWorkItem(_ => NotifHistory.Push());
                 Notifications.Start(() => _current);
                 while (true)
                 {
@@ -612,6 +613,7 @@ namespace PanelBridge
                                     var item = items[key] as Dictionary<string, object>;
                                     if (item == null || !item.ContainsKey("data")) continue;
                                     if (!link.SendNote(json.Serialize(item["data"]))) break;
+                                    AgentNoteToHistory(item["data"] as Dictionary<string, object>);
                                     Log.Write("note sent to the phone: " + key);
                                     try { web.UploadString("http://127.0.0.1:8765/api/push/" + key, "DELETE", ""); } catch (WebException) { }
                                 }
@@ -656,6 +658,28 @@ namespace PanelBridge
         }
 
         static volatile bool _panelChanged;
+
+        /// <summary>An AI agent's note that went to the phone, into the Notifications page's list (not a {clear} one).</summary>
+        static void AgentNoteToHistory(Dictionary<string, object> d)
+        {
+            try
+            {
+                object o;
+                string text = d != null && d.TryGetValue("text", out o) ? o as string : null;
+                if (string.IsNullOrWhiteSpace(text)) return;
+                string src = d.TryGetValue("source", out o) && o is string ? ((string)o).ToLowerInvariant() : "claude";
+                string session = d.TryGetValue("session", out o) && o is string ? (string)o : "";
+                bool codex = src.Contains("codex");
+                string app = codex ? "Codex" : "Claude Code";
+                // the agent's own desktop app for the icon, when it is installed (Claude, ChatGPT)
+                string aumid = LaptopApps.FindId(codex ? "ChatGPT" : "Claude") ?? "";
+                string icon = null;
+                if (aumid.Length > 0) using (var bmp = LaptopApps.IconBitmap(aumid, 48)) if (bmp != null) icon = LaptopApps.DataUrl(bmp);
+                NotifHistory.Add(codex ? "codex" : "claude", app, aumid, (session.Length > 0 ? session + "\n" : "") + text,
+                    DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), icon);
+            }
+            catch (Exception e) { Log.Write("notification list: " + e.Message); }
+        }
 
         /// <summary>PhoneBox's page rotation (settings display.rotationEnabled): its pages in turn, every display.rotationSec.</summary>
         static bool Rotation(Dictionary<string, object> settings)

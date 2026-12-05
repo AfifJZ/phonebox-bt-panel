@@ -1,0 +1,107 @@
+<!-- PhoneBox Custom HTML widget: the Notifications page (12 x 6, no card). The notifications that reached the panel,
+     newest first, like the desktop's notification centre but without snooze or mute: Windows ones (blue) and the AI
+     agents' notes (Claude Code orange, Codex white). Data: pushed values from the PC bridge (NotifHistory.cs):
+     "notif_list" {items:[{id, src, app, text, at, ic, open}]} and "notif_icons" {key: PNG data URL}. A tap opens or
+     closes the full text; "Open" opens the app on the laptop (laptop-open N); x removes one, "Clear all" all
+     (shortcut notif-clear: N or 0). -->
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; }
+  body { color: #e6eef0; font-family: system-ui, sans-serif; overflow: hidden; -webkit-user-select: none; user-select: none; }
+  .wrap { height: 100%; display: flex; flex-direction: column; padding: 2.4vh 1.2vw 1.6vh 0.6vw; }
+  .head { display: flex; align-items: center; gap: 1.6vw; height: 6vh; margin-bottom: 2vh; flex: none; }
+  h2 { font-size: 3.6vh; letter-spacing: .16em; color: #2dd4bf; font-weight: 700; text-transform: uppercase; }
+  .count { font-size: 3vh; color: #9fb0b6; }
+  .head button { border: 0; border-radius: 3vh; padding: 1.1vh 2vw; background: #ffffff14; color: #e6eef0; font: 600 3vh system-ui, sans-serif; }
+  .head button:active { background: #2dd4bf; color: #0b1416; }
+  .head button[hidden] { display: none; }
+  .list { flex: 1; overflow-y: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 1.8vh 1.4vw; align-content: start;
+          scrollbar-width: none; padding-bottom: 2vh; }
+  .list::-webkit-scrollbar { display: none; }
+  .card { background: #ffffff0c; border-radius: 2.6vh; padding: 1.8vh 1.4vw 2vh; border-left: .5vh solid var(--a, #60a5fa); }
+  .card:active { background: #ffffff16; }
+  .top { display: flex; align-items: center; gap: 1vw; }
+  .ic { width: 5.4vh; height: 5.4vh; border-radius: 1.4vh; flex: none; }
+  .badge { display: grid; place-items: center; font-weight: 700; font-size: 2.8vh; color: #0b1416; background: var(--a, #60a5fa); }
+  .app { font-weight: 700; font-size: 3vh; color: var(--a, #60a5fa); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .time { margin-left: auto; font-size: 2.6vh; color: #9fb0b6; flex: none; }
+  .x { flex: none; width: 5vh; height: 5vh; border: 0; border-radius: 50%; background: transparent; color: #9fb0b6;
+       font: 400 3.6vh/1 system-ui, sans-serif; display: grid; place-items: center; }
+  .x:active { background: #ffffff22; color: #fff; }
+  .text { margin-top: 1.2vh; font-size: 2.9vh; line-height: 1.35; white-space: pre-wrap; word-break: break-word;
+          display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .card.open .text { -webkit-line-clamp: unset; display: block; }
+  .open-btn { margin-top: 1.4vh; border: 0; border-radius: 2.4vh; padding: .8vh 1.6vw; background: #ffffff14; color: #e6eef0;
+              font: 600 2.6vh system-ui, sans-serif; }
+  .open-btn:active { background: #2dd4bf; color: #0b1416; }
+  .empty { grid-column: 1 / -1; display: grid; place-items: center; gap: 2vh; padding-top: 16vh; color: #9fb0b6; font-size: 3.2vh; }
+  .empty svg { width: 12vh; height: 12vh; fill: #2dd4bf55; }
+  .toast { position: fixed; left: 50%; bottom: 3vh; transform: translateX(-50%); padding: 1.4vh 2.4vw; border-radius: 3vh;
+           background: #0b1416ee; color: #e6eef0; font-size: 3vh; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.on { opacity: 1; }
+</style>
+<div class="wrap">
+  <div class="head"><h2>Notifications</h2><span class="count" id="count"></span><button id="clear" hidden>Clear all</button></div>
+  <div class="list" id="list"></div>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+  var ACCENT = { windows: '#60a5fa', claude: '#d97757', codex: '#e6e6e6' };
+  var BELL = '<svg viewBox="0 0 24 24"><path d="M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zm6-6V11a6 6 0 0 0-5-5.9V4a1 1 0 0 0-2 0v1.1A6 6 0 0 0 6 11v5l-2 2v1h16v-1z"/></svg>';
+  var $ = function (id) { return document.getElementById(id); };
+  var items = [], icons = {}, opened = {}, sig = '';
+  var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function when(ms) {
+    var d = new Date(ms), now = new Date(), hm = pad(d.getHours()) + ':' + pad(d.getMinutes());
+    if (d.toDateString() === now.toDateString()) return hm;
+    var y = new Date(now); y.setDate(now.getDate() - 1);
+    return (d.toDateString() === y.toDateString() ? 'Yesterday' : d.getDate() + ' ' + MONTHS[d.getMonth()]) + ' ' + hm;
+  }
+
+  function render() {
+    var box = $('list');
+    $('count').textContent = items.length ? String(items.length) : '';
+    $('clear').hidden = !items.length;
+    box.innerHTML = '';
+    if (!items.length) { box.innerHTML = '<div class="empty">' + BELL + '<span>No notifications</span></div>'; return; }
+    items.forEach(function (n) {
+      var c = document.createElement('div');
+      c.className = 'card' + (opened[n.id] ? ' open' : '');
+      c.style.setProperty('--a', ACCENT[n.src] || '#2dd4bf');
+      var top = document.createElement('div'); top.className = 'top';
+      var ic;
+      if (icons[n.ic]) { ic = document.createElement('img'); ic.src = icons[n.ic]; ic.alt = ''; ic.className = 'ic'; }
+      else { ic = document.createElement('div'); ic.className = 'ic badge'; ic.textContent = (n.app || '?').charAt(0).toUpperCase(); }
+      var app = document.createElement('div'); app.className = 'app'; app.textContent = n.app;
+      var t = document.createElement('div'); t.className = 'time'; t.textContent = when(n.at);
+      var x = document.createElement('button'); x.className = 'x'; x.textContent = '×';
+      x.onclick = function (e) { e.stopPropagation(); dismiss(n.id); };
+      top.appendChild(ic); top.appendChild(app); top.appendChild(t); top.appendChild(x);
+      var text = document.createElement('div'); text.className = 'text'; text.textContent = n.text;
+      c.appendChild(top); c.appendChild(text);
+      if (n.src === 'windows' && n.open >= 0) {
+        var o = document.createElement('button'); o.className = 'open-btn'; o.textContent = 'Open on laptop';
+        o.onclick = function (e) { e.stopPropagation(); phonebox.run('laptop-open', n.open); toast('Opening ' + n.app); };
+        c.appendChild(o);
+      }
+      c.onclick = function () { opened[n.id] = !opened[n.id]; c.classList.toggle('open'); };
+      box.appendChild(c);
+    });
+  }
+  // drawn at once; the PC's list follows
+  function dismiss(id) { phonebox.run('notif-clear', id); items = items.filter(function (n) { return n.id !== id; }); render(); }
+  $('clear').onclick = function () { phonebox.run('notif-clear', 0); items = []; render(); toast('Cleared'); };
+  var toastTimer;
+  function toast(s) { var e = $('toast'); e.textContent = s; e.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(function () { e.classList.remove('on'); }, 1500); }
+
+  phonebox.on('push', function (all) {
+    var l = all && all.notif_list && all.notif_list.data, ic = all && all.notif_icons && all.notif_icons.data;
+    if (!l) return;
+    var next = JSON.stringify(l.items) + (ic ? Object.keys(ic).join(',') : '');
+    if (next === sig) return;
+    sig = next; items = l.items || []; icons = ic || {};
+    render();
+  });
+  render();
+</script>

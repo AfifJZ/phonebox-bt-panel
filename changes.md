@@ -504,6 +504,18 @@ Battery saver → PhoneBox → No restrictions, plus Autostart on, for a setting
   button (it showed "Saved. Connecting…" and once the "Wi-Fi connection" dialog; the address stays 127.0.0.1, the
   Bluetooth bridge).
 
+## Notifications page (2026-12-05)
+- New PhoneBox page "Notifications" (id notifs, after Home; one Custom HTML widget, dev\notifs-page-tile.html, set up
+  by dev\notifs-page.py): the notifications that reached the panel, newest first, in two columns, like the desktop's
+  notification centre without snooze or mute. Each: the app's own icon, name (Windows blue, Claude orange, Codex
+  white), time, text (3 lines, a tap shows all), x to remove; "Open on laptop" for Windows ones (laptop-open N);
+  "Clear all" next to the title (away from PhoneBox's top right corner button).
+- PC bridge NotifHistory.cs keeps the list (50 at most) in notif-history.json next to its exe, so it survives
+  restarts; Windows notifications (Notifications.cs) and the agents' notes (WatchPanel, icon from the Claude / ChatGPT
+  desktop app) go in when they reach the phone. Pushed as "notif_list" and "notif_icons", each under 60 KB (now 4 KB).
+  Shortcut notif-clear N (--notif N): 0 clears all, N removes one.
+- Checked: a test toast and a WhatsApp message listed with icons; removing one through notif-clear worked.
+
 ## Accounts
 A Google and a Mi account were signed in to enable "Install via USB". Device-owner (full kiosk lock)
 needs zero accounts: sign out of both before `dpm set-device-owner`.

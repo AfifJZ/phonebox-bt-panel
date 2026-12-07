@@ -1,0 +1,121 @@
+<!-- PhoneBox Custom HTML widget: the Deck page (12 x 6, no card), after Application. PhoneBox's own shortcuts as big
+     keys, 5 to a row and 3 rows to the screen (more scroll). They are made and changed on the laptop, in PhoneBox's
+     settings page (Shortcuts): label, colour, emoji or picture, and what the key does. The PC bridge (Deck.cs) sends
+     them as the pushed value "deck_keys" {keys: [{id, label, color, icon, pic}]}, leaving out the panel's own.
+     A key runs only on a second tap within 3 s: the first lights it up and says "Tap again", so a stray touch runs
+     nothing. Deck is the last page: a quick swipe left here goes to Home (PhoneBox's wrap-around, which it can't see in
+     this frame). -->
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; }
+  body { color: #e6eef0; font-family: system-ui, sans-serif; overflow: hidden; -webkit-user-select: none; user-select: none;
+         -webkit-tap-highlight-color: transparent; }
+  .wrap { height: 100%; overflow-y: auto; padding: 2.4vh 1vw 2vh .6vw; scrollbar-width: none; }
+  .wrap::-webkit-scrollbar { display: none; }
+  .head { display: flex; align-items: baseline; gap: 1.6vw; height: 6vh; margin-bottom: 1.6vh; }
+  h2 { font-size: 3.6vh; letter-spacing: .16em; color: #2dd4bf; font-weight: 700; text-transform: uppercase; }
+  .head span { font-size: 3vh; color: #9fb0b6; }
+  .keys { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-auto-rows: 27vh; gap: 1.6vh 1vw; }
+  .key { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.4vh;
+         border-radius: 2.6vh; padding: 1vh .8vw; background: color-mix(in srgb, var(--c) 18%, #0b1114);
+         border: 1.5px solid color-mix(in srgb, var(--c) 45%, transparent); transition: transform .08s; }
+  .key:active { transform: scale(.97); }
+  .key .ic { font-size: 9vh; line-height: 1; height: 11vh; display: grid; place-items: center; }
+  .key img { width: 11vh; height: 11vh; object-fit: contain; }
+  .key .lb { font-size: 3vh; text-align: center; line-height: 1.2; width: 100%; overflow: hidden; display: -webkit-box;
+             -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
+  .key .again { position: absolute; top: 1vh; left: 50%; transform: translateX(-50%); padding: .4vh 1vw; border-radius: 2vh;
+                background: #2dd4bf; color: #0b1416; font: 700 2.4vh system-ui, sans-serif; white-space: nowrap; display: none; }
+  .key.armed { border-color: #2dd4bf; box-shadow: 0 0 0 2px #2dd4bf inset; background: color-mix(in srgb, var(--c) 30%, #0b1114); }
+  .key.armed .again { display: block; }
+  .key.ran { background: color-mix(in srgb, #2dd4bf 40%, #0b1114); }
+  .empty { padding: 6vh 2vw; font-size: 3.4vh; color: #9fb0b6; line-height: 1.5; }
+  .empty b { color: #e6eef0; }
+  .toast { position: fixed; left: 50%; bottom: 3vh; transform: translateX(-50%); padding: 1.4vh 2.4vw; border-radius: 3vh;
+           background: #0b1416ee; color: #e6eef0; font-size: 3vh; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.on { opacity: 1; }
+</style>
+<div class="wrap">
+  <div class="head"><h2>Deck</h2><span id="count"></span></div>
+  <div class="keys" id="keys"></div>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+  var $ = function (id) { return document.getElementById(id); };
+  var keys = [], sig = '', lastState = 0, armed = null, armTimer = 0, toastTimer = 0;
+
+  function online() { return Date.now() - lastState < 8000; }
+  function toast(s) { var e = $('toast'); e.textContent = s; e.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(function () { e.classList.remove('on'); }, 1600); }
+  function disarm() { clearTimeout(armTimer); if (armed) armed.classList.remove('armed'); armed = null; }
+
+  // the first tap lights the key up ("Tap again"); a second tap on it within 3 s runs it
+  function tap(k, el) {
+    if (armed !== el) { disarm(); armed = el; el.classList.add('armed'); armTimer = setTimeout(disarm, 3000); return; }
+    disarm();
+    if (!online()) { toast('PC not connected'); return; }
+    phonebox.run(k.id);
+    el.classList.add('ran'); setTimeout(function () { el.classList.remove('ran'); }, 600);
+    toast(k.label || k.id);
+  }
+
+  function render() {
+    disarm();
+    var box = $('keys');
+    box.innerHTML = '';
+    $('count').textContent = keys.length ? keys.length + (keys.length === 1 ? ' key' : ' keys') + ' · tap twice to run' : '';
+    if (!keys.length) {
+      box.outerHTML = '<div class="keys" id="keys"><div class="empty" style="grid-column: 1 / -1">No keys yet. Make them on the laptop: ' +
+        '<b>PhoneBox settings › Shortcuts</b> (the PhoneBox icon in the taskbar, or http://127.0.0.1:8765). They show here a few seconds later.</div></div>';
+      return;
+    }
+    keys.forEach(function (k) {
+      var el = document.createElement('div'), ic;
+      el.className = 'key';
+      el.style.setProperty('--c', /^#[0-9a-f]{3,8}$/i.test(k.color || '') ? k.color : '#6b7280');
+      if (k.pic) { ic = document.createElement('img'); ic.src = k.pic; ic.alt = ''; }
+      else { ic = document.createElement('div'); ic.className = 'ic'; ic.textContent = k.icon || '•'; }
+      var lb = document.createElement('div'); lb.className = 'lb'; lb.textContent = k.label || k.id;
+      var again = document.createElement('div'); again.className = 'again'; again.textContent = 'Tap again';
+      el.appendChild(ic); el.appendChild(lb); el.appendChild(again);
+      el.onclick = function () { tap(k, el); };
+      box.appendChild(el);
+    });
+  }
+
+  phonebox.on('push', function (items) {
+    var d = items && items.deck_keys && items.deck_keys.data, list = d && Array.isArray(d.keys) ? d.keys : [];
+    var next = JSON.stringify(list);
+    if (next === sig) return;
+    sig = next; keys = list; render();
+  });
+  phonebox.on('state', function (s) { if (s) lastState = Date.now(); });
+  render();
+</script>
+<script>
+  // PhoneBox's wrap-around swipe between its first and last page (Home and Deck), which PhoneBox can't see inside this
+  // frame. Same rule as PhoneBox's: under 0.7 s, at least 40 px, mostly sideways. Only the way off the end (Deck, swipe
+  // left: Home); the other way the pager turns the page by itself.
+  (function (dir, page) {
+    var on = false, x0, y0, t0, x, y;
+    addEventListener('touchstart', function (e) {
+      on = e.touches.length === 1;
+      if (on) { x = x0 = e.touches[0].clientX; y = y0 = e.touches[0].clientY; t0 = Date.now(); }
+    }, { passive: true });
+    addEventListener('touchmove', function (e) {
+      if (!on) return;
+      if (e.touches.length !== 1) { on = false; return; }
+      x = e.touches[0].clientX; y = e.touches[0].clientY;
+    }, { passive: true });
+    function end() {
+      if (!on) return;
+      on = false;
+      var dx = x - x0, dy = y - y0;
+      if (Date.now() - t0 < 700 && dx * dir >= 40 && Math.abs(dx) > Math.abs(dy) * 1.3) phonebox.goto(page);
+    }
+    addEventListener('touchend', function (e) {
+      if (on && e.changedTouches.length === 1) { x = e.changedTouches[0].clientX; y = e.changedTouches[0].clientY; }
+      end();
+    }, { passive: true });
+    addEventListener('touchcancel', end, { passive: true }); // some WebViews end a swipe this way (PhoneBox #651)
+  })(-1, 'home');
+</script>

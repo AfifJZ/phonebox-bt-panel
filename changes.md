@@ -672,6 +672,39 @@ Battery saver → PhoneBox → No restrictions, plus Autostart on, for a setting
 - Kept at the user's choice: the hidden Focus and World pages; two unused constants in the phone app
   (ControlCenter.UNAVAILABLE, Lockdown.PHONEBOX_MAIN) and the player tile's unused id "pos".
 
+## Home: today's weather under the date (2026-12-07)
+- The Home clock tile (dev\clock-tile.html) has a row under the date: icon, the temperature now, the condition, today's
+  high and low, and today's chance of rain (e.g. "29° Light drizzle ↑33° ↓24° 💧98%"). It reads PhoneBox's own forecast
+  (Open-Meteo, the same as the 7-day tile, over the weather tunnel); hidden while there is none. The time is a little
+  smaller (44vh, was 50vh) to make room. Checked on the phone.
+
+## Music page renamed "Media & Weather" (2026-12-07)
+- The page holds the media player and the 7-day forecast, so its title is now "Media & Weather" (icon unchanged; its
+  id stays `music`, which dev\music-page.py uses). Undo: set the page's title back to "Music" in PhoneBox's settings.
+
+## Deck page; two taps to open or run (2026-12-07)
+- New page "Deck" after Application (dev\deck-tile.html, one Custom HTML widget 12 x 6; set up by dev\deck-page.py,
+  --undo removes it): PhoneBox's own shortcuts as big keys, 5 to a row, 3 rows to the screen (more scroll). No new app:
+  keys are made and changed on the laptop in PhoneBox's settings page (Shortcuts): label, colour, emoji or picture, and
+  what they do (a program, file or address, keys, text, a macro). The PC bridge (pc\Deck.cs) reads them every 5 s and,
+  when they changed, pushes "deck_keys" (pictures as 96-px PNGs, under 60 KB in all), leaving out the panel's own
+  shortcuts (media keys, notif-clear, laptop-*, phone-app). Empty: the page says where to make keys.
+- Two taps: a Deck key, and every app on the Application page (laptop apps, Settings, Security), runs only on a second
+  tap within 3 s; the first lights it up ("Tap again"). PhoneBox's own shortcut grid can't ask twice (it has a long
+  press only), hence the own tile. Choose mode on the Application page stays one tap (it only shows / hides apps).
+- Wrap-around: Deck is the last page now. Home's tiles (clock, Now playing, stats) jump to the Deck on a quick swipe
+  right; the Deck jumps to Home on a swipe left; the Application page no longer jumps (the pager goes to the Deck).
+- Fixed on the way: the Media & Weather page's player (the same file as Home's) also jumped on a swipe right; now it
+  does that only on Home.
+- Tested on the phone: a temporary test key (F24) lit up on one tap and ran on two (PhoneBox's log: "shortcut: Test
+  key"), then deleted; Application: one tap selected Settings and nothing opened, two taps opened it; swipes Home ->
+  Deck, Deck -> Home, Deck -> Application, Application -> Deck, Media & Weather -> Processes.
+
+## Deck guide (2026-12-07)
+- DECK.md: how to add and change Deck keys in PhoneBox's settings page (Shortcuts), with examples (a video editor,
+  OBS streaming by hotkeys and a macro, websites, folders, snips), written from the settings page of PhoneBox 0.10.13
+  (the agent has updated itself from 0.10.11).
+
 ## Accounts
 A Google and a Mi account were signed in to enable "Install via USB". Device-owner (full kiosk lock)
 needs zero accounts: sign out of both before `dpm set-device-owner`.

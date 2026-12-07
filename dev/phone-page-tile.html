@@ -7,7 +7,7 @@
      one letter at a time as "laptop_icons_pick" (+ "laptop_icons_pick2" for a long letter) {letter, idx, i}, as all
      icons at once (some 500 KB) stopped every pushed value reaching the phone. Taps run PhoneBox shortcuts with a number:
      laptop-open N, laptop-pick N (edit mode: show / hide), phone-app 0|1 (the PC bridge sends it back to the phone,
-     which opens it: this sandbox can't open phone apps itself). -->
+     which opens it: this sandbox can't open phone apps itself). Every app opens only on a second tap within 3 s. -->
 <style>
   * { box-sizing: border-box; margin: 0; }
   html, body { height: 100%; }
@@ -40,6 +40,8 @@
   .tile { display: inline-flex; flex-direction: column; align-items: center; vertical-align: top; width: 8.3vw; height: 17.5vh;
           padding-top: 1vh; border-radius: 2.6vh; position: relative; }
   .tile:active, .tile.go { background: #2dd4bf2e; }
+  /* the first tap selects an app (a second one opens it) */
+  .tile.armed { background: #2dd4bf38; box-shadow: inset 0 0 0 2px #2dd4bf; }
   .tile img, .tile .badge { width: 8.4vh; height: 8.4vh; border-radius: 2vh; flex: none; }
   .tile .badge { display: grid; place-items: center; font-weight: 700; font-size: 4vh; color: #fff; }
   .tile .nm { margin-top: 1vh; width: 100%; padding: 0 .4vw; font-size: 2.7vh; line-height: 1.2; text-align: center;
@@ -144,6 +146,7 @@
     return pic;
   }
   function render() {
+    disarm();
     var box = $('apps'), list = editing ? names.map(function (_, i) { return i; }).filter(function (i) { return !pick || code(names[i]) === pick; }) : shown.slice();
     $('wrap').className = 'wrap' + (editing ? ' edit' : '');
     $('edit').className = editing ? 'on' : '';
@@ -201,17 +204,27 @@
       $('count').textContent = shown.length + ' of ' + names.length + ' shown';
       return;
     }
+    if (!confirmed(t)) return;
     if (!online()) { toast('PC not connected'); return; }
     phonebox.run('laptop-open', i);
     flash(t); toast('Opening ' + names[i]);
   }
   function online() { return Date.now() - lastState < 8000; }
+  // an app opens only on a second tap within 3 s: the first one selects it and says so, a stray touch opens nothing
+  var armed = null, armTimer = 0;
+  function disarm() { clearTimeout(armTimer); if (armed) armed.classList.remove('armed'); armed = null; }
+  function confirmed(t) {
+    if (armed === t) { disarm(); return true; }
+    disarm(); armed = t; t.classList.add('armed'); toast('Tap again to open'); armTimer = setTimeout(disarm, 3000);
+    return false;
+  }
   function flash(t) { t.classList.add('go'); setTimeout(function () { t.classList.remove('go'); }, 600); }
   var toastTimer;
   function toast(s) { var e = $('toast'); e.textContent = s; e.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(function () { e.classList.remove('on'); }, 1600); }
 
   [['p0', 'Settings'], ['p1', 'Security']].forEach(function (p, n) {
     $(p[0]).onclick = function () {
+      if (!confirmed($(p[0]))) return;
       if (!online()) { toast('PC not connected: Settings is also in the Control center'); return; }
       phonebox.run('phone-app', n); flash($(p[0])); toast('Opening ' + p[1]);
     };
@@ -246,40 +259,4 @@
     else if (icons.filter(Boolean).length !== before) fillIcons();
   });
   render();
-</script>
-<script>
-  // PhoneBox's wrap-around swipe between its first and last page (Home and Application), which PhoneBox can't see
-  // inside this frame: its own tiles get it, Custom HTML tiles did not. Same rule as PhoneBox's: under 0.7 s, at least
-  // 40 px, mostly sideways. Only the way off the end (Application, swipe left: Home); the other way the pager turns the page by itself.
-  (function (dir, page) {
-    var on = false, x0, y0, t0, x, y;
-    // something that scrolls sideways (the letter chips) keeps the swipe for itself
-    function sideways(el) {
-      for (; el && el.nodeType === 1 && el !== document.body; el = el.parentElement) {
-        var o = getComputedStyle(el).overflowX;
-        if ((o === 'auto' || o === 'scroll') && el.scrollWidth > el.clientWidth) return true;
-      }
-      return false;
-    }
-    addEventListener('touchstart', function (e) {
-      on = e.touches.length === 1 && !sideways(e.target);
-      if (on) { x = x0 = e.touches[0].clientX; y = y0 = e.touches[0].clientY; t0 = Date.now(); }
-    }, { passive: true });
-    addEventListener('touchmove', function (e) {
-      if (!on) return;
-      if (e.touches.length !== 1) { on = false; return; }
-      x = e.touches[0].clientX; y = e.touches[0].clientY;
-    }, { passive: true });
-    function end() {
-      if (!on) return;
-      on = false;
-      var dx = x - x0, dy = y - y0;
-      if (Date.now() - t0 < 700 && dx * dir >= 40 && Math.abs(dx) > Math.abs(dy) * 1.3) phonebox.goto(page);
-    }
-    addEventListener('touchend', function (e) {
-      if (on && e.changedTouches.length === 1) { x = e.changedTouches[0].clientX; y = e.changedTouches[0].clientY; }
-      end();
-    }, { passive: true });
-    addEventListener('touchcancel', end, { passive: true }); // some WebViews end a swipe this way (PhoneBox #651)
-  })(-1, 'home');
 </script>

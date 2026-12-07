@@ -5,6 +5,7 @@ control panel for this PC: phone features removed, device-owner restrictions wit
 Bluetooth link to the PC instead of a cable or Wi-Fi.
 
 - `changes.md` — everything changed on the phone and the PC, with undo commands. Start here.
+- `DECK.md` — how to add and change the Deck page's keys yourself (in PhoneBox's settings page).
 - `dev/btbridge/` — the Bluetooth bridge (`PROTOCOL.md`):
   - `phone/` — "Panel settings" Android app (package `panel.btbridge`): RFCOMM link, lockdown, camera band, idle and
     offline clock, agent note cards, agent-coloured approval cards, the weather's way out (an HTTPS proxy for
@@ -26,6 +27,8 @@ Bluetooth link to the PC instead of a cable or Wi-Fi.
   (Home's Now playing, and the Music page's bigger player).
 - `dev/stats-tile.html`, `dev/home-stats.py` — Home's CPU / GPU / RAM / NETWORK row, whose readings drop to 0 when no
   fresh data comes (`python -I dev\home-stats.py backup.json`, `--undo` for PhoneBox's own tiles).
+- `dev/deck-tile.html`, `dev/deck-page.py` — the Deck page after Application: PhoneBox's own shortcuts as big keys (made
+  in PhoneBox's settings page, Shortcuts; the PC bridge's `pc\Deck.cs` sends them), run on a second tap.
 - `dev/music-page.py` — the Music page's player: the same as Home's (dev/media-tile.html), bigger (`--undo` for
   PhoneBox's own media widget).
 - `dev/tiles.py` — puts the Custom HTML tiles' HTML from `dev/` into PhoneBox after an edit (clock, Now playing,

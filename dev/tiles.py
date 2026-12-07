@@ -7,6 +7,7 @@ and everything else stay). phone-page.py and notifs-page.py set those pages up i
   music  music-custom  media-tile.html   (the same player, bigger; set up by music-page.py)
   notifs notifs-page   notifs-page-tile.html
   phone  phone-page    phone-page-tile.html
+  deck   deck-custom   deck-tile.html    (set up by deck-page.py)
 
 Usage: python -I tiles.py <backup.json>   (the settings before are saved there)
 """
@@ -16,7 +17,8 @@ API = 'http://127.0.0.1:8765/api/settings'
 HERE = os.path.dirname(os.path.abspath(__file__))
 FILES = {'clock-custom': 'clock-tile.html', 'media-custom': 'media-tile.html', 'stats-custom': 'stats-tile.html',
          'music-custom': 'media-tile.html',
-         'notifs-page': 'notifs-page-tile.html', 'phone-page': 'phone-page-tile.html'}
+         'notifs-page': 'notifs-page-tile.html', 'phone-page': 'phone-page-tile.html',
+         'deck-custom': 'deck-tile.html'}
 
 s = json.load(urllib.request.urlopen(API))
 json.dump(s, open(sys.argv[1], 'w', encoding='utf-8'), ensure_ascii=False)  # backup of the settings before

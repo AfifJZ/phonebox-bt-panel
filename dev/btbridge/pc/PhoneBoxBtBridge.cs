@@ -6,7 +6,7 @@
 //        /r:System.Windows.Forms.dll /r:Microsoft.CSharp.dll /r:System.Core.dll /r:System.Runtime.dll
 //        /r:%WINDIR%\System32\WinMetadata\Windows.UI.winmd /r:%WINDIR%\System32\WinMetadata\Windows.Foundation.winmd
 //        /r:%WINDIR%\System32\WinMetadata\Windows.ApplicationModel.winmd
-//        /out:out\PhoneBoxBtBridge.exe PhoneBoxBtBridge.cs LaptopApps.cs Notifications.cs NotifHistory.cs
+//        /out:out\PhoneBoxBtBridge.exe PhoneBoxBtBridge.cs LaptopApps.cs Notifications.cs NotifHistory.cs Deck.cs
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -471,6 +471,7 @@ namespace PanelBridge
                 LaptopApps.Start(() => _current);
                 ThreadPool.QueueUserWorkItem(_ => NotifHistory.Push());
                 Notifications.Start(() => _current);
+                Deck.Start(); // the Deck page's keys (Deck.cs)
                 string lastError = null;
                 while (true)
                 {

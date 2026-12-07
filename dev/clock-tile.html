@@ -9,9 +9,16 @@ body{box-sizing:border-box;height:100%;padding:4px 6px;display:flex;flex-directi
 .bat:after{content:"";position:absolute;right:-5px;top:4px;width:3px;height:7px;border-radius:0 2px 2px 0;background:#cfd8dc}
 .fill{display:block;height:100%;width:0;border-radius:2px;background:#22c55e}
 .pct{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:700 10.5px Roboto,sans-serif;color:#fff;text-shadow:0 1px 2px #000}
-.time{display:flex;align-items:flex-start;gap:8px;font-weight:600;line-height:.92;color:#f1f5f7;font-size:min(50vh,30vw);letter-spacing:-1px}
+.time{display:flex;align-items:flex-start;gap:8px;font-weight:600;line-height:.92;color:#f1f5f7;font-size:min(44vh,30vw);letter-spacing:-1px}
 .sec{font-size:max(16px,11vh);font-weight:500;color:#9fb0b6;margin-top:.35em;letter-spacing:0}
 .date{font-size:max(15px,9vh);font-weight:500;color:#e6eef0}
+/* today's weather under the date (PhoneBox's own forecast, the same as the 7-day tile's) */
+.wx{display:flex;align-items:center;gap:1.6vw;font-size:max(13px,7.2vh);color:#9fb0b6;white-space:nowrap;overflow:hidden}
+.wx[hidden]{display:none}
+.wx .ic{font-size:1.25em;line-height:1}
+.wx .t{color:#f1f5f7;font-weight:700}
+.wx .hl{color:#e6eef0}
+.wx .rain{color:#7dd3fc}
 </style>
 <div class="st">
   <span class="dot" id="dot"></span><span class="host" id="host">PC</span>
@@ -21,6 +28,7 @@ body{box-sizing:border-box;height:100%;padding:4px 6px;display:flex;flex-directi
 </div>
 <div class="time"><span id="hm">--:--</span><span class="sec" id="s">--</span></div>
 <div class="date" id="date"></div>
+<div class="wx" id="wx" hidden><span class="ic" id="wxIc"></span><span class="t" id="wxT"></span><span id="wxDesc"></span><span class="hl" id="wxHl"></span><span class="rain" id="wxRain"></span></div>
 <script>
 var lastState = 0, pad = function (n) { return (n < 10 ? '0' : '') + n; };
 var days = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
@@ -41,6 +49,26 @@ phonebox.on('state', function (s) {
   lastState = Date.now();
   if (s && s.host) document.getElementById('host').textContent = s.host;
 });
+// Open-Meteo's weather codes (WMO), as PhoneBox names and draws them
+var WX = { 0: ['Clear', '☀️', '🌙'], 1: ['Mostly clear', '🌤️', '🌙'], 2: ['Partly cloudy', '⛅', '☁️'], 3: ['Overcast', '☁️'],
+  45: ['Fog', '🌫️'], 48: ['Rime fog', '🌫️'], 51: ['Light drizzle', '🌦️'], 53: ['Drizzle', '🌦️'], 55: ['Heavy drizzle', '🌧️'],
+  56: ['Freezing drizzle', '🌧️'], 57: ['Freezing drizzle', '🌧️'], 61: ['Light rain', '🌦️'], 63: ['Rain', '🌧️'], 65: ['Heavy rain', '🌧️'],
+  66: ['Freezing rain', '🌧️'], 67: ['Freezing rain', '🌧️'], 71: ['Light snow', '🌨️'], 73: ['Snow', '🌨️'], 75: ['Heavy snow', '❄️'],
+  77: ['Snow grains', '🌨️'], 80: ['Light showers', '🌦️'], 81: ['Showers', '🌧️'], 82: ['Heavy showers', '⛈️'], 85: ['Snow showers', '🌨️'],
+  86: ['Heavy snow showers', '❄️'], 95: ['Thunderstorm', '⛈️'], 96: ['Thunderstorm, hail', '⛈️'], 99: ['Severe hail', '⛈️'] };
+phonebox.on('weather', function (w) {
+  var box = document.getElementById('wx'), c = w && w.current, d = w && w.daily;
+  if (!c) { box.hidden = true; return; } // no forecast (yet): the row stays away
+  var x = WX[c.weather_code] || ['', '🌡️'], r = function (v) { return Math.round(v) + '°'; };
+  document.getElementById('wxIc').textContent = c.is_day === 0 && x[2] ? x[2] : x[1];
+  document.getElementById('wxT').textContent = r(c.temperature_2m);
+  document.getElementById('wxDesc').textContent = x[0];
+  var hi = d && d.temperature_2m_max && d.temperature_2m_max[0], lo = d && d.temperature_2m_min && d.temperature_2m_min[0];
+  document.getElementById('wxHl').textContent = hi != null && lo != null ? '↑' + r(hi) + ' ↓' + r(lo) : '';
+  var rain = d && d.precipitation_probability_max && d.precipitation_probability_max[0];
+  document.getElementById('wxRain').textContent = rain != null ? '💧' + rain + '%' : '';
+  box.hidden = false;
+});
 phonebox.on('push', function (items) {
   var it = items && items.phone_battery, b = it && it.data;
   if (!b) return;
@@ -52,9 +80,9 @@ phonebox.on('push', function (items) {
 });
 </script>
 <script>
-  // PhoneBox's wrap-around swipe between its first and last page (Home and Application), which PhoneBox can't see
+  // PhoneBox's wrap-around swipe between its first and last page (Home and Deck), which PhoneBox can't see
   // inside this frame: its own tiles get it, Custom HTML tiles did not. Same rule as PhoneBox's: under 0.7 s, at least
-  // 40 px, mostly sideways. Only the way off the end (Home, swipe right: Application); the other way the pager turns the page by itself.
+  // 40 px, mostly sideways. Only the way off the end (Home, swipe right: Deck); the other way the pager turns the page by itself.
   (function (dir, page) {
     var on = false, x0, y0, t0, x, y;
     // something that scrolls sideways (the letter chips) keeps the swipe for itself
@@ -85,5 +113,5 @@ phonebox.on('push', function (items) {
       end();
     }, { passive: true });
     addEventListener('touchcancel', end, { passive: true }); // some WebViews end a swipe this way (PhoneBox #651)
-  })(1, 'phone');
+  })(1, 'deck');
 </script>

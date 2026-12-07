@@ -13,7 +13,9 @@ namespace PanelBridge
 {
     /// <summary>
     /// Every 5 s reads PhoneBox's shortcuts (made on the laptop in PhoneBox's settings page, Shortcuts) and, when they
-    /// changed, pushes them as "deck_keys" {keys: [{id, label, color, icon, pic}]} for the Deck page. The panel's own
+    /// changed, pushes them as "deck_keys" {keys: [{id, deck, label, color, icon, pic}]} for the Deck page. A label
+    /// "[Stream] Go live" puts the key in the deck "Stream" with the label "Go live"; a label without "[...]" first
+    /// puts it in the deck "Shortcuts" (DefaultDeck). The Deck page shows one deck at a time. The panel's own
     /// shortcuts (the players' media keys, the Notifications and Application pages') are left out. pic is the key's
     /// picture (an uploaded one or the program's icon, GET /api/shortcuts/icon on the agent's local port) as a PNG data
     /// URL of at most 96 px: the tile's sandbox can't load the agent's address. All of it stays under 60 KB (pictures
@@ -21,6 +23,8 @@ namespace PanelBridge
     /// </summary>
     static class Deck
     {
+        const string DefaultDeck = "Shortcuts";
+
         static readonly HashSet<string> PanelOwn = new HashSet<string>(StringComparer.Ordinal)
         {
             "media-prev", "media-playpause", "media-next", "media-voldown", "media-volup",
@@ -54,11 +58,14 @@ namespace PanelBridge
                                 object id;
                                 if (s != null && s.TryGetValue("id", out id) && id is string && !PanelOwn.Contains((string)id)) mine.Add(s);
                             }
-                        string signature = json.Serialize(mine); // any edit of a key, its picture's revision included
-                        if (signature != last)
+                        // built afresh each time, pictures included: an uploaded picture changes nothing in the settings
+                        string body = Body(json, mine);
+                        if (body != last)
                         {
-                            Push(web, json, mine);
-                            last = signature;
+                            web.Headers[HttpRequestHeader.ContentType] = "application/json";
+                            web.UploadString("http://127.0.0.1:8765/api/push/deck_keys", "POST", body);
+                            last = body;
+                            Log.Write("deck keys pushed: " + mine.Count + " keys, " + body.Length / 1024 + " KB");
                         }
                     }
                     lastError = null;
@@ -68,7 +75,8 @@ namespace PanelBridge
             }
         }
 
-        static void Push(WebClient web, System.Web.Script.Serialization.JavaScriptSerializer json, List<Dictionary<string, object>> shortcuts)
+        /// <summary>The pushed value: the keys with their decks, labels and pictures, under 60 KB.</summary>
+        static string Body(System.Web.Script.Serialization.JavaScriptSerializer json, List<Dictionary<string, object>> shortcuts)
         {
             var keys = new List<Dictionary<string, object>>();
             foreach (var s in shortcuts)
@@ -76,7 +84,10 @@ namespace PanelBridge
                 string id = (string)s["id"];
                 var key = new Dictionary<string, object>();
                 key["id"] = id;
-                key["label"] = Text(s, "label");
+                string deck, label;
+                SplitLabel(Text(s, "label"), out deck, out label);
+                key["deck"] = deck;
+                key["label"] = label;
                 key["color"] = Text(s, "color");
                 key["icon"] = Text(s, "icon");
                 string pic = Picture(id);
@@ -89,9 +100,20 @@ namespace PanelBridge
                 keys[i].Remove("pic");
                 body = json.Serialize(new Dictionary<string, object> { { "keys", keys } });
             }
-            web.Headers[HttpRequestHeader.ContentType] = "application/json";
-            web.UploadString("http://127.0.0.1:8765/api/push/deck_keys", "POST", body);
-            Log.Write("deck keys pushed: " + keys.Count + " keys, " + keys.Count(k => k.ContainsKey("pic")) + " pictures, " + body.Length / 1024 + " KB");
+            return body;
+        }
+
+        /// <summary>"[Stream] Go live" -> deck "Stream", label "Go live"; any other label -> deck DefaultDeck, label as it is.</summary>
+        static void SplitLabel(string text, out string deck, out string label)
+        {
+            deck = DefaultDeck; label = text;
+            var t = text.TrimStart();
+            int close = t.StartsWith("[", StringComparison.Ordinal) ? t.IndexOf(']') : -1;
+            if (close < 2) return; // no "[name]" first (or an empty one)
+            string name = t.Substring(1, close - 1).Trim();
+            if (name.Length == 0 || name.Length > 24) return;
+            deck = name;
+            label = t.Substring(close + 1).Trim();
         }
 
         static string Text(Dictionary<string, object> s, string key)

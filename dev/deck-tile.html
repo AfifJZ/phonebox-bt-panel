@@ -1,7 +1,10 @@
 <!-- PhoneBox Custom HTML widget: the Deck page (12 x 6, no card), after Application. PhoneBox's own shortcuts as big
      keys, 5 to a row and 3 rows to the screen (more scroll). They are made and changed on the laptop, in PhoneBox's
      settings page (Shortcuts): label, colour, emoji or picture, and what the key does. The PC bridge (Deck.cs) sends
-     them as the pushed value "deck_keys" {keys: [{id, label, color, icon, pic}]}, leaving out the panel's own.
+     them as the pushed value "deck_keys" {keys: [{id, deck, label, color, icon, pic}]}, leaving out the panel's own.
+     Keys are grouped in decks by their label: "[Stream] Go live" is the key "Go live" of the deck "Stream"; a label
+     without "[...]" first is in the deck "Shortcuts". The chips at the top switch between the decks (one tap); the
+     page keeps the chosen one while it is open (and in localStorage when the sandbox allows it).
      A key runs only on a second tap within 3 s: the first lights it up and says "Tap again", so a stray touch runs
      nothing. Deck is the last page: a quick swipe left here goes to Home (PhoneBox's wrap-around, which it can't see in
      this frame). -->
@@ -12,16 +15,23 @@
          -webkit-tap-highlight-color: transparent; }
   .wrap { height: 100%; overflow-y: auto; padding: 2.4vh 1vw 2vh .6vw; scrollbar-width: none; }
   .wrap::-webkit-scrollbar { display: none; }
-  .head { display: flex; align-items: baseline; gap: 1.6vw; height: 6vh; margin-bottom: 1.6vh; }
+  .head { display: flex; align-items: center; gap: 1.6vw; height: 6vh; margin-bottom: 1.6vh; }
   h2 { font-size: 3.6vh; letter-spacing: .16em; color: #2dd4bf; font-weight: 700; text-transform: uppercase; }
   .head span { font-size: 3vh; color: #9fb0b6; }
+  /* the deck chips: one per deck, in the order of the keys; "+" says how to make a new deck */
+  .decks { display: flex; gap: .8vw; overflow-x: auto; scrollbar-width: none; flex: 1; justify-content: flex-end; padding-right: 7vw; }
+  .decks::-webkit-scrollbar { display: none; }
+  .decks button { flex: none; height: 5.6vh; padding: 0 2vw; border: 0; border-radius: 2.8vh; background: #ffffff14; color: #cfd8dc;
+                  font: 600 2.8vh system-ui, sans-serif; }
+  .decks button.on { background: #2dd4bf; color: #0b1416; }
+  .decks button.add { background: transparent; border: 1.5px dashed #ffffff40; color: #9fb0b6; }
   .keys { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-auto-rows: 27vh; gap: 1.6vh 1vw; }
   .key { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.4vh;
          border-radius: 2.6vh; padding: 1vh .8vw; background: color-mix(in srgb, var(--c) 18%, #0b1114);
          border: 1.5px solid color-mix(in srgb, var(--c) 45%, transparent); transition: transform .08s; }
   .key:active { transform: scale(.97); }
   .key .ic { font-size: 9vh; line-height: 1; height: 11vh; display: grid; place-items: center; }
-  .key img { width: 11vh; height: 11vh; object-fit: contain; }
+  .key img { width: 13vh; height: 13vh; object-fit: contain; }
   .key .lb { font-size: 3vh; text-align: center; line-height: 1.2; width: 100%; overflow: hidden; display: -webkit-box;
              -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
   .key .again { position: absolute; top: 1vh; left: 50%; transform: translateX(-50%); padding: .4vh 1vw; border-radius: 2vh;
@@ -36,16 +46,40 @@
   .toast.on { opacity: 1; }
 </style>
 <div class="wrap">
-  <div class="head"><h2>Deck</h2><span id="count"></span></div>
+  <div class="head"><h2>Deck</h2><span id="count"></span><div class="decks" id="decks"></div></div>
   <div class="keys" id="keys"></div>
 </div>
 <div class="toast" id="toast"></div>
 <script>
   var $ = function (id) { return document.getElementById(id); };
   var keys = [], sig = '', lastState = 0, armed = null, armTimer = 0, toastTimer = 0;
+  var deck = load(); // the deck shown
+  function load() { try { return localStorage.getItem('deck') || ''; } catch (e) { return ''; } }
+  function save(d) { try { localStorage.setItem('deck', d); } catch (e) { } }
+  function deckOf(k) { return k.deck || 'Shortcuts'; }
+  function deckNames() {
+    var names = [];
+    keys.forEach(function (k) { if (names.indexOf(deckOf(k)) < 0) names.push(deckOf(k)); });
+    return names;
+  }
+  function chips(names) {
+    var box = $('decks');
+    box.innerHTML = '';
+    names.forEach(function (n) {
+      var b = document.createElement('button');
+      b.textContent = n;
+      if (n === deck) b.className = 'on';
+      b.onclick = function () { if (deck !== n) { deck = n; save(n); render(); } };
+      box.appendChild(b);
+    });
+    var add = document.createElement('button');
+    add.className = 'add'; add.textContent = '+';
+    add.onclick = function () { toast('New deck: on the laptop, name a key "[Deck name] Label" (PhoneBox settings › Shortcuts)', 5000); };
+    box.appendChild(add);
+  }
 
   function online() { return Date.now() - lastState < 8000; }
-  function toast(s) { var e = $('toast'); e.textContent = s; e.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(function () { e.classList.remove('on'); }, 1600); }
+  function toast(s, ms) { var e = $('toast'); e.textContent = s; e.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(function () { e.classList.remove('on'); }, ms || 1600); }
   function disarm() { clearTimeout(armTimer); if (armed) armed.classList.remove('armed'); armed = null; }
 
   // the first tap lights the key up ("Tap again"); a second tap on it within 3 s runs it
@@ -60,15 +94,18 @@
 
   function render() {
     disarm();
-    var box = $('keys');
+    var box = $('keys'), names = deckNames();
+    if (names.indexOf(deck) < 0) deck = names[0] || 'Shortcuts';
+    chips(names);
+    var shown = keys.filter(function (k) { return deckOf(k) === deck; });
     box.innerHTML = '';
-    $('count').textContent = keys.length ? keys.length + (keys.length === 1 ? ' key' : ' keys') + ' · tap twice to run' : '';
-    if (!keys.length) {
+    $('count').textContent = shown.length ? shown.length + (shown.length === 1 ? ' key' : ' keys') + ' · tap twice to run' : '';
+    if (!shown.length) {
       box.outerHTML = '<div class="keys" id="keys"><div class="empty" style="grid-column: 1 / -1">No keys yet. Make them on the laptop: ' +
         '<b>PhoneBox settings › Shortcuts</b> (the PhoneBox icon in the taskbar, or http://127.0.0.1:8765). They show here a few seconds later.</div></div>';
       return;
     }
-    keys.forEach(function (k) {
+    shown.forEach(function (k) {
       var el = document.createElement('div'), ic;
       el.className = 'key';
       el.style.setProperty('--c', /^#[0-9a-f]{3,8}$/i.test(k.color || '') ? k.color : '#6b7280');

@@ -348,6 +348,17 @@ try {
         $lanWas = [PanelJson]::LanOn($raw)
         [void](Send-Text "$api/settings" 'PUT' ([PanelJson]::Apply($raw, $prof, $bridgeExe)))
         Write-Ok "$([PanelJson]::Count($prof, 'pages')) pages, $([PanelJson]::Count($prof, 'shortcuts')) shortcuts (settings before: $backup)"
+        # the Deck keys' pictures (dev\deck-icons\<key id>.png): uploaded pictures are not part of the settings
+        $pictures = 0
+        foreach ($png in Get-ChildItem (Join-Path $dev 'deck-icons') -Filter *.png -ErrorAction SilentlyContinue) {
+            if ($prof -notmatch ('"id":\s*"' + [regex]::Escape($png.BaseName) + '"')) { continue }
+            $web = New-Object System.Net.WebClient
+            $web.Headers['Content-Type'] = 'image/png'
+            try { [void]$web.UploadData("$api/settings/shortcut-icon?id=$($png.BaseName)", 'POST', [System.IO.File]::ReadAllBytes($png.FullName)); $pictures++ }
+            catch { Write-Warn "picture $($png.Name): $($_.Exception.Message)" }
+            finally { $web.Dispose() }
+        }
+        if ($pictures) { Write-Ok "$pictures Deck key pictures" }
         if (-not $lanWas) {
             Write-Note 'LAN (port 8766) switched on: restarting PhoneBox'
             try { [void](Send-Text "$api/restart" 'POST' '') } catch { }

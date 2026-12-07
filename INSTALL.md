@@ -297,6 +297,7 @@ python -I dev\notifs-page.py backup-2.json    # Notifications page
 python -I dev\home-stats.py backup-3.json     # Home's readings row
 python -I dev\music-page.py backup-4.json     # Media & Weather page's player
 python -I dev\deck-page.py backup-5.json      # Deck page
+python -I dev\deck-capture.py backup-7.json   # Deck's screenshot / recording keys and their pictures
 python -I dev\tiles.py backup-6.json          # the latest HTML of every tile
 ```
 

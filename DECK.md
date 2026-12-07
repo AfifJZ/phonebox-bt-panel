@@ -17,6 +17,56 @@ seconds. On the panel a key runs on the **second tap** (the first tap lights it 
 > Clear notification, Open laptop app, Show / hide laptop app, Open phone app, Laptop icons for choosing. They run the
 > panel's player, Notifications and Application pages. The Deck does not show them.
 
+## Decks: groups of keys
+
+The Deck page shows one **deck** at a time. The chips at the top right of the page switch between them (one tap),
+for example **Shortcuts** for everyday keys and **Stream** for streaming. The dashed **+** chip reminds you how to
+make a new one.
+
+A key's deck comes from the start of its **Label**:
+
+| Label in PhoneBox | Deck | Name on the key |
+|---|---|---|
+| `Screenshot` | Shortcuts | Screenshot |
+| `[Stream] Go live` | Stream | Go live |
+| `[Stream] Scene: Camera` | Stream | Scene: Camera |
+| `[Editing] DaVinci` | Editing | DaVinci |
+
+- A label without `[...]` at the start goes to **Shortcuts**.
+- **To make a new deck**, give a key a label starting with `[Deck name]`, then **Save**. Its chip shows up a few
+  seconds later. A deck name can be up to 24 characters.
+- **To move a key** to another deck, change the name in brackets. **To remove a deck**, move or delete all its keys.
+- Decks appear in the order of their first key in the Shortcuts list; keys keep their order within a deck. Drag keys
+  in PhoneBox's list to change both.
+- The page remembers the chosen deck while it is open; after PhoneBox restarts it may show the first deck again.
+
+### Example: a Stream deck
+
+1. New shortcut → Label `[Stream] Go live`, Icon 🔴, What it does: **Press keys** `ctrl+shift+f9` (the hotkey you
+   gave *Start Streaming* in OBS, see [Streaming with OBS](#streaming-with-obs)). **Save**.
+2. New shortcut → Label `[Stream] End stream`, Icon ⏹️, **Press keys** `ctrl+shift+f10`. **Save**.
+3. On the panel's Deck page a **Stream** chip appears next to **Shortcuts**. Tap it to see the two keys.
+
+## The screen capture keys
+
+The Deck comes with seven keys in **Shortcuts**, all using Windows' own tools (nothing to install):
+
+| Key | Keys it presses | What happens |
+|---|---|---|
+| Screenshot | `win+printscreen` | The whole screen, saved to Pictures › Screenshots (the screen dims for a moment). |
+| Screenshot area | `win+shift+s` | Snipping Tool: drag an area. It is copied; click its notification to save it. |
+| Screenshot window | `win+alt+printscreen` | Game Bar: the window in front, saved to Videos › Captures. |
+| Record area | `win+shift+r` | Snipping Tool: drag an area (or choose full screen in its bar), then **Start**; **Stop** on its bar. Windows 11 only. |
+| Record app (start / stop) | `win+alt+r` | Game Bar: starts recording the app in front, a second run stops it. Records one app, not the desktop; saved to Videos › Captures. |
+| Screenshots folder | `explorer.exe shell:Screenshots` | Opens the screenshots folder. |
+| Recordings folder | `explorer.exe shell:My Video` | Opens the Videos folder (Captures and Screen Recordings are in it). |
+
+- Game Bar keys need Game Bar on: Windows Settings → Gaming → Xbox Game Bar.
+- For recording the **whole desktop**, or recording and streaming with more control, use OBS (see
+  [Streaming with OBS](#streaming-with-obs)).
+- To put these keys (and their pictures) back on any PC: `python -I dev\deck-capture.py backup.json`. Their
+  pictures are in `dev\deck-icons` (drawn by `make-icons.ps1` there: a big symbol with a small badge).
+
 ## The fields of a key
 
 | Field | What to put there |

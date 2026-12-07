@@ -4,9 +4,13 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.admin.DevicePolicyManager;
 import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothClass;
+import android.bluetooth.BluetoothDevice;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.res.Resources;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -28,22 +32,23 @@ import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.TextView;
 
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 import java.util.TimeZone;
 
 /**
- * "Panel settings": a landscape settings screen with only what the panel needs (display, sound, Bluetooth & link,
- * time, battery, about, restart), with a row to the full Android Settings. Styled after MIUI 12's own Settings (dark):
- * black background, a centred title with a back arrow, grey upper-case section headers, rows with a round coloured
- * icon, a title, a grey summary and a chevron or switch, MIUI blue (#0D84FF) for switches and sliders. Two columns,
- * as the panel lies on its side. Also takes commands from a PC (see handle()).
+ * "Panel settings": a landscape settings screen with only what the panel needs (the PC link and the choice of PC,
+ * display, sound, time, the panel's options, permissions, battery, about), with a row to the phone's own Settings app.
+ * Dark, in the panel's teal: a centred title with a back arrow, upper-case section headers, rows with a round coloured
+ * icon, a title, a grey summary and a chevron or switch. Two columns, as the panel lies on its side. Also takes
+ * commands from a PC (see handle()).
  */
 public class MainActivity extends Activity {
-    // sampled from MIUI 12 Settings (dark) on this phone
-    private static final int BG = 0xFF000000, TEXT = 0xFFE6E6E6, MUTED = 0xFF8C8C8C, CHEVRON = 0xFF5C5C5C,
-            BLUE = 0xFF0D84FF, PRESSED = 0xFF141414, TRACK_OFF = 0xFF3A3A3A;
+    private static final int BG = 0xFF0B1416, TEXT = 0xFFF1F5F7, MUTED = 0xFF9FB0B6, CHEVRON = 0xFF5C6E74,
+            ACCENT = 0xFF2DD4BF, PRESSED = 0xFF16242A, TRACK_OFF = 0xFF33434A, WARN = 0xFFF59E0B;
     private final Handler handler = new Handler();
-    private TextView linkSummary, linkDetail, timeSummary, timeDetail, batterySummary, batteryDetail, bandSummary;
+    private TextView linkSummary, linkDetail, pcSummary, timeSummary, timeDetail, batterySummary, batteryDetail, permSummary;
     private final Runnable refresh = this::refresh;
 
     @Override protected void onCreate(Bundle state) {
@@ -62,11 +67,9 @@ public class MainActivity extends Activity {
 
     /** Extras from a PC: --es pc AA:BB:.. | --es lockdown on|off [--ez remove_owner true] | --ei idle_minutes N */
     private void handle(Intent intent) {
-        String pc = intent.getStringExtra("pc");
-        if (pc != null && pc.matches("[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}")) {
-            getSharedPreferences(BridgeService.PREFS, MODE_PRIVATE).edit()
-                    .putString(BridgeService.PREF_PC, pc.toUpperCase()).apply();
-        }
+        String pc = intent.getStringExtra("pc"); // AA:BB:.. (or AA-BB-.., as Windows writes it)
+        if (pc != null) pc = pc.replace('-', ':').toUpperCase(java.util.Locale.ROOT);
+        if (pc != null && BluetoothAdapter.checkBluetoothAddress(pc)) BridgeService.choosePc(this, pc);
         String lockdown = intent.getStringExtra("lockdown");
         if ("off".equals(lockdown)) {
             Lockdown.setWanted(this, false);
@@ -91,10 +94,10 @@ public class MainActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(BG);
-        root.setForceDarkAllowed(false); // MIUI dark mode would recolour the MIUI colours sampled above
+        root.setForceDarkAllowed(false); // a system dark mode would recolour the colours above
         root.setPadding(dp(24), dp(10), dp(24), 0);
 
-        // MIUI title bar: back arrow on the left, the title in the middle
+        // title bar: back arrow on the left, the title in the middle
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
         TextView back = text("←", 26, TEXT, false);
@@ -111,8 +114,8 @@ public class MainActivity extends Activity {
         LinearLayout columns = new LinearLayout(this);
         columns.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout left = column(), right = column();
-        display(left); sound(left); time(left);
-        bluetooth(right); battery(right); about(right);
+        bluetooth(left); display(left); sound(left); time(left);
+        options(right); permissions(right); battery(right); about(right);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
         columns.addView(left, lp);
         View gap = new View(this);
@@ -128,19 +131,14 @@ public class MainActivity extends Activity {
     private void display(LinearLayout col) {
         header(col, "Display");
         DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE);
-        int min = 15, max = 2047;
-        int now = Settings.System.getInt(getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, 1024);
+        // the brightness range differs by phone (most 1-255, some 2047 or more): the system's own setting range
+        int min = systemInt("config_screenBrightnessSettingMinimum", 1), max = Math.max(min + 1, systemInt("config_screenBrightnessSettingMaximum", 255));
+        int now = Settings.System.getInt(getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, (min + max) / 2);
         col.addView(slider(0xFFFFB300, "☀", "Brightness", max - min, Math.max(0, now - min),
                 p -> systemSetting(dpm, Settings.System.SCREEN_BRIGHTNESS, String.valueOf(p + min))));
         col.addView(switchRow(0xFFFF9500, "A", "Auto brightness", null,
                 Settings.System.getInt(getContentResolver(), Settings.System.SCREEN_BRIGHTNESS_MODE, 0) == 1,
                 (b, on) -> systemSetting(dpm, Settings.System.SCREEN_BRIGHTNESS_MODE, on ? "1" : "0")));
-        bandSummary = summary("");
-        col.addView(switchRow(0xFF5E5E5E, "◐", "Black camera band", bandSummary, CameraBand.wanted(this), (b, on) -> {
-            CameraBand.setWanted(this, on);
-            CameraBand band = BridgeService.cameraBand;
-            if (band != null) band.refresh();
-        }));
     }
 
     private void sound(LinearLayout col) {
@@ -155,14 +153,93 @@ public class MainActivity extends Activity {
     private void volume(AudioManager am, int stream, int p) { try { am.setStreamVolume(stream, p, 0); } catch (Exception ignored) { } }
 
     private void bluetooth(LinearLayout col) {
-        header(col, "Bluetooth & link");
+        header(col, "PC link");
         linkSummary = summary("");
-        col.addView(infoRow(BLUE, "B", "PC link", linkSummary));
+        col.addView(infoRow(ACCENT, "B", "Link", linkSummary));
         linkDetail = summary("");
         linkDetail.setPadding(dp(56), 0, 0, dp(8));
         col.addView(linkDetail);
-        col.addView(linkRow(0xFF5AC8FA, "+", "Pair new device", "Bluetooth settings",
+        pcSummary = summary("");
+        col.addView(linkRow(0xFF3B82F6, "▭", "Your PC", pcSummary, v -> choosePc()));
+        col.addView(linkRow(0xFF5AC8FA, "+", "Pair new device", summary("Bluetooth settings: pair the PC here first"),
                 v -> open(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS))));
+    }
+
+    /** A list of the paired Bluetooth devices, computers first; the one tapped becomes the PC. */
+    private void choosePc() {
+        BluetoothAdapter bt = BluetoothAdapter.getDefaultAdapter();
+        if (bt == null || !bt.isEnabled()) { message("Bluetooth is off", "Turn Bluetooth on, then choose your PC."); return; }
+        List<BluetoothDevice> devices = new ArrayList<>(bt.getBondedDevices());
+        if (devices.isEmpty()) { message("No paired devices", "Pair the PC first: Pair new device, then come back here."); return; }
+        devices.sort((a, b) -> Boolean.compare(!isComputer(a), !isComputer(b)));
+        String chosen = BridgeService.pcAddress(this);
+        String[] names = new String[devices.size()];
+        int checked = -1;
+        for (int i = 0; i < names.length; i++) {
+            BluetoothDevice d = devices.get(i);
+            names[i] = (d.getName() == null ? "(no name)" : d.getName()) + (isComputer(d) ? "  ·  computer" : "") + "\n" + d.getAddress();
+            if (d.getAddress().equalsIgnoreCase(chosen)) checked = i;
+        }
+        new AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+                .setTitle("Choose your PC")
+                .setSingleChoiceItems(names, checked, (dlg, which) -> {
+                    BridgeService.choosePc(this, devices.get(which).getAddress());
+                    dlg.dismiss();
+                    refresh();
+                })
+                .setNegativeButton("Cancel", null).show();
+    }
+
+    private static boolean isComputer(BluetoothDevice d) {
+        BluetoothClass c = d.getBluetoothClass();
+        return c != null && c.getMajorDeviceClass() == BluetoothClass.Device.Major.COMPUTER;
+    }
+
+    private void message(String title, String text) {
+        new AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK).setTitle(title).setMessage(text).setPositiveButton("OK", null).show();
+    }
+
+    /** The optional extras: the weather route and the hidden navigation bar. */
+    private void options(LinearLayout col) {
+        header(col, "Panel options");
+        boolean weatherPossible = WebTunnel.possible(this);
+        LinearLayout weather = switchRow(0xFF0EA5E9, "☁", "Weather through the PC",
+                summary(weatherPossible ? "For a phone without internet: PhoneBox's weather comes over the link. While on, other apps on the phone get no web access."
+                        : "Needs the adb permission WRITE_SECURE_SETTINGS (see INSTALL.md) or device-owner mode"),
+                WebTunnel.wanted(this), (b, on) -> WebTunnel.setWanted(this, on));
+        weather.getChildAt(2).setEnabled(weatherPossible);
+        col.addView(weather);
+        if (NavBar.supported()) {
+            boolean navPossible = NavBar.permitted(this);
+            LinearLayout nav = switchRow(0xFF64748B, "▁", "Hide the navigation bar",
+                    summary(navPossible ? "In every app; swipe up from the bottom edge to show it for a moment"
+                            : "Needs the adb permission WRITE_SECURE_SETTINGS (see INSTALL.md)"),
+                    NavBar.wanted(this), (b, on) -> NavBar.setWanted(this, on));
+            nav.getChildAt(2).setEnabled(navPossible);
+            col.addView(nav);
+        } else {
+            col.addView(infoRow(0xFF64748B, "▁", "Hide the navigation bar",
+                    summary("Android 10 and older only. On this phone use gesture navigation instead (Settings › System › Gestures).")));
+        }
+    }
+
+    /** What the panel needs from Android, and which of it is still missing. */
+    private void permissions(LinearLayout col) {
+        header(col, "Permissions");
+        permSummary = summary("");
+        col.addView(linkRow(0xFF8B5CF6, "✓", "Panel permissions", permSummary,
+                v -> open(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + getPackageName())))));
+    }
+
+    /** The missing permissions, or "all granted". */
+    private String missingPermissions() {
+        List<String> missing = new ArrayList<>();
+        if (!Settings.canDrawOverlays(this)) missing.add("Display over other apps (big clock, cards)");
+        if (!FrontApp.allowed(this)) missing.add("Usage access (which app is in front)");
+        if (!Settings.System.canWrite(this) && !Lockdown.isOwner(this)) missing.add("Modify system settings (brightness)");
+        if (checkSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS) != PackageManager.PERMISSION_GRANTED)
+            missing.add("WRITE_SECURE_SETTINGS (optional extras, adb only)");
+        return missing.isEmpty() ? "All granted" : "Missing: " + String.join(", ", missing) + ". The adb commands are in INSTALL.md.";
     }
 
     private void time(LinearLayout col) {
@@ -182,7 +259,7 @@ public class MainActivity extends Activity {
         chips.setHorizontalScrollBarEnabled(false);
         chips.setPadding(dp(56), 0, 0, dp(10));
         chips.setClipToPadding(false);
-        chips.addView(IdleClock.minuteChips(this, BLUE));
+        chips.addView(IdleClock.minuteChips(this, ACCENT));
         col.addView(chips);
     }
 
@@ -200,15 +277,15 @@ public class MainActivity extends Activity {
         col.addView(infoRow(0xFF8E8E93, "i", Build.MANUFACTURER + " " + Build.MODEL,
                 summary("Android " + Build.VERSION.RELEASE + " · " + Build.VERSION.INCREMENTAL
                         + "\nPanel settings " + version(getPackageName()) + " · PhoneBox " + version(Lockdown.PHONEBOX))));
-        col.addView(linkRow(0xFFFF9500, "↻", "Restart", "Restart the phone", v -> new AlertDialog.Builder(this)
-                .setTitle("Restart the phone?")
-                .setPositiveButton("Restart", (d, w) -> {
-                    DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE);
-                    try { dpm.reboot(Lockdown.admin(this)); } catch (Exception ignored) { }
-                }).setNegativeButton("Cancel", null).show()));
-        col.addView(linkRow(0xFF0D84FF, "⚙", "Settings", "The panel's landscape Settings: MIUI's menu, side by side",
-                v -> open(new Intent(this, SettingsActivity.class))));
-        col.addView(linkRow(0xFF8E8E93, "⚙", "MIUI Settings", "The phone's own Settings app (upright with auto-rotate)",
+        if (Lockdown.isOwner(this)) { // only a device owner may restart the phone
+            col.addView(linkRow(0xFFFF9500, "↻", "Restart", summary("Restart the phone"), v -> new AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+                    .setTitle("Restart the phone?")
+                    .setPositiveButton("Restart", (d, w) -> {
+                        DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE);
+                        try { dpm.reboot(Lockdown.admin(this)); } catch (Exception ignored) { }
+                    }).setNegativeButton("Cancel", null).show()));
+        }
+        col.addView(linkRow(0xFF8E8E93, "⚙", "Android settings", summary("The phone's own Settings app"),
                 v -> open(new Intent(Settings.ACTION_SETTINGS))));
     }
 
@@ -217,12 +294,18 @@ public class MainActivity extends Activity {
     private void refresh() {
         BluetoothAdapter bt = BluetoothAdapter.getDefaultAdapter();
         linkSummary.setText(BridgeService.status);
-        linkDetail.setText("Bluetooth " + (bt != null && bt.isEnabled() ? "on" : "off") + " · PC " + BridgeService.pcAddress(this)
-                + " · " + BridgeService.openStreams + " open streams");
+        String pc = BridgeService.pcAddress(this);
+        linkDetail.setText("Bluetooth " + (bt != null && bt.isEnabled() ? "on" : "off") + " · " + BridgeService.openStreams + " open streams");
+        pcSummary.setText(pc == null ? "Not chosen yet: tap to choose" : pcName(bt, pc) + "  ·  " + pc);
+        pcSummary.setTextColor(pc == null ? WARN : MUTED);
         Date now = new Date();
         String last = getSharedPreferences(BridgeService.PREFS, MODE_PRIVATE).getString(Lockdown.PREF_LAST_SYNC, "not yet");
         timeSummary.setText(DateFormat.getTimeFormat(this).format(now) + "  ·  " + DateFormat.getLongDateFormat(this).format(now));
-        timeDetail.setText(TimeZone.getDefault().getID() + " · synced from the PC " + last);
+        timeDetail.setText(TimeZone.getDefault().getID() + (Lockdown.isOwner(this) ? " · synced from the PC " + last
+                : " · the phone's own clock (syncing it from the PC needs device-owner mode)"));
+        String perms = missingPermissions();
+        permSummary.setText(perms);
+        permSummary.setTextColor(perms.startsWith("All") ? MUTED : WARN);
         Intent b = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         if (b != null) {
             int level = b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) * 100 / Math.max(1, b.getIntExtra(BatteryManager.EXTRA_SCALE, 100));
@@ -232,11 +315,22 @@ public class MainActivity extends Activity {
             batteryDetail.setText("Temperature " + b.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10f + " °C · health "
                     + (b.getIntExtra(BatteryManager.EXTRA_HEALTH, 0) == BatteryManager.BATTERY_HEALTH_GOOD ? "good" : "check"));
         }
-        bandSummary.setText(CameraBand.status);
+        handler.removeCallbacks(refresh);
         handler.postDelayed(refresh, 1000);
     }
 
-    // ------------------------------------------------------------------ MIUI-style rows
+    private static String pcName(BluetoothAdapter bt, String address) {
+        try { String n = bt == null ? null : bt.getRemoteDevice(address).getName(); return n == null ? "PC" : n; }
+        catch (Exception e) { return "PC"; }
+    }
+
+    /** An integer of the Android system's own resources (by name), or [fallback] when this phone has none. */
+    private static int systemInt(String name, int fallback) {
+        int id = Resources.getSystem().getIdentifier(name, "integer", "android");
+        try { return id == 0 ? fallback : Resources.getSystem().getInteger(id); } catch (Exception e) { return fallback; }
+    }
+
+    // ------------------------------------------------------------------ rows
 
     private LinearLayout column() {
         LinearLayout c = new LinearLayout(this);
@@ -282,9 +376,9 @@ public class MainActivity extends Activity {
 
     private LinearLayout infoRow(int color, String glyph, String title, TextView summary) { return row(color, glyph, title, summary, null); }
 
-    /** A row that opens something: chevron on the right, MIUI's pressed shade while touched. */
-    private LinearLayout linkRow(int color, String glyph, String title, String summary, View.OnClickListener click) {
-        LinearLayout r = row(color, glyph, title, summary(summary), text("›", 26, CHEVRON, false));
+    /** A row that opens something: chevron on the right, a pressed shade while touched. */
+    private LinearLayout linkRow(int color, String glyph, String title, TextView summary, View.OnClickListener click) {
+        LinearLayout r = row(color, glyph, title, summary, text("›", 26, CHEVRON, false));
         GradientDrawable pressed = new GradientDrawable();
         pressed.setColor(PRESSED);
         pressed.setCornerRadius(dp(12));
@@ -300,19 +394,19 @@ public class MainActivity extends Activity {
         Switch s = new Switch(this);
         s.setChecked(on);
         s.setThumbTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{0xFFFFFFFF, 0xFFBDBDBD}));
-        s.setTrackTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{BLUE, TRACK_OFF}));
+        s.setTrackTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{ACCENT, TRACK_OFF}));
         s.setOnCheckedChangeListener(change);
         LinearLayout r = row(color, glyph, title, summary, s);
-        r.setOnClickListener(v -> s.toggle());
+        r.setOnClickListener(v -> { if (s.isEnabled()) s.toggle(); });
         return r;
     }
 
-    /** An icon row with a slider under its title, in MIUI blue. */
+    /** An icon row with a slider under its title. */
     private LinearLayout slider(int color, String glyph, String title, int max, int value, java.util.function.IntConsumer change) {
         SeekBar bar = new SeekBar(this);
         bar.setMax(max);
         bar.setProgress(value);
-        bar.setProgressTintList(ColorStateList.valueOf(BLUE));
+        bar.setProgressTintList(ColorStateList.valueOf(ACCENT));
         bar.setThumbTintList(ColorStateList.valueOf(0xFFFFFFFF));
         bar.setProgressBackgroundTintList(ColorStateList.valueOf(TRACK_OFF));
         bar.setPadding(0, dp(8), 0, dp(4));

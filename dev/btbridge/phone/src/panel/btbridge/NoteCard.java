@@ -123,7 +123,7 @@ final class NoteCard {
         // the dimmed panel around the card: a tap there closes the note
         FrameLayout scrim = new FrameLayout(c);
         scrim.setBackgroundColor(SCRIM);
-        scrim.setForceDarkAllowed(false); // keep the agent colours as they are under MIUI dark mode
+        scrim.setForceDarkAllowed(false); // keep the agent colours as they are under a system dark mode
         scrim.setOnClickListener(v -> next(c));
 
         LinearLayout card = new LinearLayout(c);

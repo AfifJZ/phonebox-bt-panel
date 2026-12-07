@@ -31,8 +31,9 @@ import java.util.Date;
  * the phone, or input on the PC, brings the panel back. When the PC is gone (link down, or PhoneBox not answering on
  * it) the clock shows after 20 s with the reason; a touch hides it for 30 s. PhoneBox itself keeps the PC's last readings
  * on screen without the PC, so they looked frozen: 3 s into such an outage, with PhoneBox in front, its panel is started
- * afresh (see clearPanel), so every page's readings are empty until the PC is back. Drawn as an overlay (the same permission as the camera band); phone touches are seen by a 1-pixel overlay that
- * receives ACTION_OUTSIDE for touches anywhere else, and reads nothing of them.
+ * afresh (see clearPanel), so every page's readings are empty until the PC is back. Drawn as an overlay ("Display over
+ * other apps"); phone touches are seen by a 1-pixel overlay that receives ACTION_OUTSIDE for touches anywhere else, and
+ * reads nothing of them.
  */
 final class IdleClock {
     static final String PREF = "idle_clock", PREF_MIN = "idle_clock_minutes";
@@ -50,8 +51,6 @@ final class IdleClock {
     private static final long CLEAR_AFTER_MS = 3000;
     /** Whether PhoneBox's panel shows nothing old: restarted in this outage, or no PC data yet since this app started. */
     private static boolean panelClear = true;
-    /** The app in front, from the Control center's window events (the system UI and this app's own windows left out). */
-    private static String front = Lockdown.PHONEBOX;
     private static long lastTouch = SystemClock.elapsedRealtime();
     private static int pcIdle; // seconds, from the last IDLE frame
     private static Runnable tickRun;
@@ -79,11 +78,14 @@ final class IdleClock {
         });
     }
 
-    /** The check every 5 s: the phone's idle time grows without any frame from the PC. */
+    /**
+     * The check every 5 s: the phone's idle time grows without any frame from the PC, and PhoneBox may have come back to
+     * the front during an outage (clearPanel).
+     */
     static final class Runnable5 implements Runnable {
         private final Context c;
         Runnable5(Context c) { this.c = c; }
-        @Override public void run() { evaluate(c); MAIN.postDelayed(this, 5000); }
+        @Override public void run() { evaluate(c); clearPanel(c); MAIN.postDelayed(this, 5000); }
     }
 
     private static void addWatcher(Context c) {
@@ -140,21 +142,17 @@ final class IdleClock {
         evaluate(c);
     }
 
-    /** Another app came to the front (main thread, from the Control center's accessibility events). */
-    static void onFrontApp(Context ctx, String pkg) {
-        if (pkg.equals("com.android.systemui") || pkg.equals(ctx.getPackageName())) return; // pull-down, this app's overlays
-        front = pkg;
-        clearPanel(ctx.getApplicationContext()); // PhoneBox back in front during an outage: cleared now
-    }
-
     /**
      * With the PC gone for CLEAR_AFTER_MS and PhoneBox in front, starts PhoneBox's panel afresh, once per outage. PhoneBox
      * keeps the last readings it had (CPU, charts, AI quotas, sessions, processes, media) when nothing more comes; a fresh
      * panel has only its saved layout, so every reading is empty ("PC not connected") until the PC answers again, which
-     * fills them in by itself. Not while another app is in front: then it happens when PhoneBox comes back.
+     * fills them in by itself. Not while another app is in front (FrontApp, which needs "Usage access"; without it
+     * PhoneBox is taken to be in front): then it happens within 5 s of PhoneBox coming back.
      */
     private static void clearPanel(Context c) {
-        if (panelClear || offlineSince == 0 || SystemClock.elapsedRealtime() - offlineSince < CLEAR_AFTER_MS || !Lockdown.PHONEBOX.equals(front)) return;
+        if (panelClear || offlineSince == 0 || SystemClock.elapsedRealtime() - offlineSince < CLEAR_AFTER_MS) return;
+        String front = FrontApp.get(c);
+        if (front != null && !front.equals(Lockdown.PHONEBOX)) return;
         panelClear = true;
         try {
             c.startActivity(new Intent().setComponent(Lockdown.PHONEBOX_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
@@ -267,10 +265,7 @@ final class IdleClock {
 
     static void setMinutes(Context c, int minutes) { prefs(c).edit().putInt(PREF_MIN, minutes).apply(); }
 
-    /** A row of minute chips (1, 2, 5, 10, 15, 30) for "show the clock after"; the chosen one is filled. */
-    static LinearLayout minuteChips(Context c) { return minuteChips(c, ACCENT); }
-
-    /** The same chips, filled with [accent] when chosen (Panel settings uses MIUI blue). */
+    /** A row of minute chips (1, 2, 5, 10, 15, 30) for "show the clock after"; the chosen one is filled with [accent]. */
     static LinearLayout minuteChips(Context c, int accent) {
         LinearLayout row = new LinearLayout(c);
         row.setOrientation(LinearLayout.HORIZONTAL);

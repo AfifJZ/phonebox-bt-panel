@@ -9,7 +9,6 @@ import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothSocket;
 import android.content.Context;
-import android.provider.Settings;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.IBinder;
@@ -34,12 +33,11 @@ public class BridgeService extends Service {
     static final String TAG = "BtBridge";
     static final UUID SERVICE_UUID = UUID.fromString("7d1f3b2a-5c6e-4f80-9a1b-2c3d4e5f6a70");
     static final String PREFS = "bridge";
+    /** The PC's Bluetooth address, chosen in Panel settings (or: am start -n panel.btbridge/.MainActivity --es pc AA:BB:..). */
     static final String PREF_PC = "pc";
-    /** The PC's Bluetooth address; can be changed with: am start -n panel.btbridge/.MainActivity --es pc AA:BB:.. */
-    static final String DEFAULT_PC = "F4:4E:B4:B4:24:58";
     static final int LOCAL_PORT = 8766;
 
-    static final int HELLO = 1, OPEN = 2, DATA = 3, CLOSE = 4, PING = 5, PONG = 6, TIME = 7, IDLE = 8, NOTE = 9, APPROVALS = 10, DECIDE = 11, PANEL = 12, OPEN_APP = 13, CARD_SOON = 14, OPEN_WEB = 15;
+    static final int HELLO = 1, OPEN = 2, DATA = 3, CLOSE = 4, PING = 5, PONG = 6, TIME = 7, IDLE = 8, NOTE = 9, APPROVALS = 10, DECIDE = 11, OPEN_APP = 13, CARD_SOON = 14, OPEN_WEB = 15;
     static final byte[] HELLO_PAYLOAD = {'P', 'B', 'B', 'T', '1'};
     static final int MAX_PAYLOAD = 8192;
     static final long PING_EVERY_MS = 4000, DEAD_AFTER_MS = 12000;
@@ -65,20 +63,15 @@ public class BridgeService extends Service {
         new Thread(() -> acceptLoop(false), "tcp-accept").start();
         new Thread(() -> acceptLoop(true), "web-accept").start(); // the weather's way out (WebTunnel)
         new Thread(() -> lockdownLoop(), "lockdown").start();
-        cameraBand = new CameraBand(this);
-        cameraBand.start();
         IdleClock.start(this);
         IdleClock.onLinkDown(this); // no link yet: the clock shows if none comes within 20 s
-        enableControlCenter(this);
         WebTunnel.applyProxy(this);
+        NavBar.apply(this);
     }
-
-    /** The black band over the camera strip (see CameraBand); re-checked by the lockdown loop every 5 s. */
-    static volatile CameraBand cameraBand;
 
     /**
      * While this app is the device owner and lockdown is wanted: applies the policies once (from boot, before the PC
-     * link is up); every 5 s the camera band follows the screen.
+     * link is up), then checks every 5 s whether that is still so.
      */
     private void lockdownLoop() {
         boolean applied = false;
@@ -89,8 +82,6 @@ public class BridgeService extends Service {
                 applied = false;
                 lockdownStatus = Lockdown.isOwner(this) ? "lockdown off" : "not device owner";
             }
-            CameraBand band = cameraBand;
-            if (band != null) band.refresh();
             sleep(5000);
         }
     }
@@ -105,7 +96,7 @@ public class BridgeService extends Service {
         try { if (webServer != null) webServer.close(); } catch (IOException ignored) { }
         Link l = link;
         if (l != null) l.close("service stopped");
-        if (cameraBand != null) cameraBand.stop();
+        synchronized (PC_CHANGED) { PC_CHANGED.notifyAll(); }
         super.onDestroy();
     }
 
@@ -113,7 +104,7 @@ public class BridgeService extends Service {
 
     private Notification notification(String text) {
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-        // the minimum: no status bar icon, folded at the bottom of MIUI's pull-down (1.16 replaced the LOW "bridge" channel)
+        // the minimum: no status bar icon, folded at the bottom of the pull-down (1.16 replaced the LOW "bridge" channel)
         nm.deleteNotificationChannel("bridge");
         nm.createNotificationChannel(new NotificationChannel("link", "PC link", NotificationManager.IMPORTANCE_MIN));
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), 0);
@@ -135,9 +126,26 @@ public class BridgeService extends Service {
 
     // ------------------------------------------------------------------ RFCOMM link
 
+    /** The chosen PC's Bluetooth address, or null while none is chosen. */
     static String pcAddress(Context c) {
         SharedPreferences p = c.getSharedPreferences(PREFS, MODE_PRIVATE);
-        return p.getString(PREF_PC, DEFAULT_PC);
+        return p.getString(PREF_PC, null);
+    }
+
+    /** Wakes the link loop when another PC is chosen, so it does not wait out its retry delay. */
+    private static final Object PC_CHANGED = new Object();
+
+    /** Saves the chosen PC and connects to it now (the link to the PC before, if any, is closed). */
+    static void choosePc(Context c, String address) {
+        c.getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(PREF_PC, address.toUpperCase(java.util.Locale.ROOT)).apply();
+        Link l = current;
+        if (l != null) l.close("another PC chosen");
+        synchronized (PC_CHANGED) { PC_CHANGED.notifyAll(); }
+    }
+
+    /** Waits up to [ms], or less when another PC is chosen. */
+    private static void waitForPc(long ms) {
+        synchronized (PC_CHANGED) { try { PC_CHANGED.wait(ms); } catch (InterruptedException ignored) { } }
     }
 
     private void linkLoop() {
@@ -150,6 +158,11 @@ public class BridgeService extends Service {
                 continue;
             }
             String pc = pcAddress(this);
+            if (pc == null) {
+                setStatus("No PC chosen: open Panel settings and choose your PC");
+                waitForPc(15000);
+                continue;
+            }
             BluetoothSocket socket = null;
             try {
                 BluetoothDevice device = adapter.getRemoteDevice(pc);
@@ -159,6 +172,8 @@ public class BridgeService extends Service {
                 socket.connect();
                 Link l = new Link(this, socket);
                 l.start();
+                // another PC chosen while this one was connecting (its wake-up came before anyone waited)
+                if (!pc.equals(pcAddress(this))) l.close("another PC chosen");
                 synchronized (linkChanged) { link = l; current = l; linkChanged.notifyAll(); }
                 IdleClock.onLinkUp(this);
                 setStatus("Connected to " + pc);
@@ -171,43 +186,21 @@ public class BridgeService extends Service {
             } catch (Exception e) {
                 if (socket != null) try { socket.close(); } catch (IOException ignored) { }
                 setStatus("PC not reachable (" + e.getMessage() + "), retry in " + backoff / 1000 + " s");
-                sleep(backoff);
+                waitForPc(backoff);
                 backoff = Math.min(backoff * 2, 15000);
             }
         }
     }
 
     /**
-     * Turns on the panel's Control center (an accessibility service; this app may write the enabled list with
-     * WRITE_SECURE_SETTINGS).
-     */
-    private static void enableControlCenter(Context c) {
-        try {
-            String list = Settings.Secure.getString(c.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-            StringBuilder keep = new StringBuilder();
-            boolean has = false;
-            if (list != null) for (String s : list.split(":")) {
-                if (s.isEmpty()) continue;
-                if (s.equals(ControlCenter.COMPONENT)) has = true;
-                keep.append(keep.length() > 0 ? ":" : "").append(s);
-            }
-            if (!has) keep.append(keep.length() > 0 ? ":" : "").append(ControlCenter.COMPONENT);
-            if (!keep.toString().equals(list)) Settings.Secure.putString(c.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, keep.toString());
-            if (Settings.Secure.getInt(c.getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, 0) != 1)
-                Settings.Secure.putString(c.getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, "1");
-        } catch (Exception e) { Log.w(TAG, "control center: " + e.getMessage()); }
-    }
-
-    /**
-     * Opens one of the Phone page's two phone apps: the panel's Settings (Panel settings) or MIUI's Security. PhoneBox's
-     * Custom HTML page can't open phone apps itself, so its tap goes to the PC, whose bridge sends this frame back.
+     * Opens Panel settings from the Application page's phone tile. PhoneBox's Custom HTML page can't open phone apps
+     * itself, so its tap goes to the PC, whose bridge sends this frame back. Any other app name is refused.
      */
     private static void openApp(Context c, String json) {
         try {
             String app = new org.json.JSONObject(json).optString("app");
-            Intent i = "settings".equals(app) ? new Intent(c, MainActivity.class)
-                    : "security".equals(app) ? c.getPackageManager().getLaunchIntentForPackage("com.miui.securitycenter") : null;
-            if (i == null) { Log.w(TAG, "open app: not allowed: " + app); return; }
+            if (!"settings".equals(app)) { Log.w(TAG, "open app: not allowed: " + app); return; }
+            Intent i = new Intent(c, MainActivity.class);
             c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
         } catch (Exception e) { Log.w(TAG, "open app: " + e.getMessage()); }
     }
@@ -265,7 +258,10 @@ public class BridgeService extends Service {
         l.carry(client, OPEN, null);
     }
 
-    /** One proxy client: an allowed CONNECT goes to the PC bridge as an OPEN_WEB stream, anything else is refused. */
+    /**
+     * One proxy client: an allowed CONNECT goes to the PC bridge as an OPEN_WEB stream (a CONNECT to this phone's
+     * 127.0.0.1:8766 as an agent stream), anything else is refused.
+     */
     private void serveWeb(Socket client) {
         try {
             String target = WebTunnel.readTarget(client);
@@ -274,7 +270,9 @@ public class BridgeService extends Service {
             if (l == null) { WebTunnel.reply(client, "502 Bad Gateway"); closeQuietly(client); return; }
             client.setTcpNoDelay(true);
             WebTunnel.reply(client, "200 Connection established"); // the TLS hello waits in the socket until carried
-            l.carry(client, OPEN_WEB, target.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            // PhoneBox's own link to 127.0.0.1:8766, sent here by a system proxy without exceptions: an agent stream as usual
+            if (WebTunnel.isAgent(target)) l.carry(client, OPEN, null);
+            else l.carry(client, OPEN_WEB, target.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
         } catch (IOException e) { closeQuietly(client); }
     }
 
@@ -389,18 +387,13 @@ public class BridgeService extends Service {
                             ApprovalCard.onApprovals(ctx, new String(buf, 0, len, java.nio.charset.StandardCharsets.UTF_8));
                             break;
                         }
-                        case PANEL: {
-                            // PhoneBox settings the Control center shows, as UTF-8 JSON {"rotate": bool} (PC bridge)
-                            ControlCenter.onPanel(new String(buf, 0, len, java.nio.charset.StandardCharsets.UTF_8));
-                            break;
-                        }
                         case CARD_SOON: {
                             // a permission / question card is on its way (PC bridge, from the agent's event): cover now
                             ApprovalCard.onCardSoon(ctx);
                             break;
                         }
                         case OPEN_APP: {
-                            // a tap on PhoneBox's Phone page (PC bridge): {"app": "settings" | "security"}, nothing else
+                            // a tap on PhoneBox's Phone page (PC bridge): {"app": "settings"}, nothing else
                             openApp(ctx, new String(buf, 0, len, java.nio.charset.StandardCharsets.UTF_8));
                             break;
                         }

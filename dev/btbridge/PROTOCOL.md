@@ -31,8 +31,8 @@ Payload is at most 8192 bytes.
 | 9    | NOTE  | PC→phone  | 0      | UTF-8 JSON note for the phone's note card: `{source, kind, session, sessionId, text, at}` or `{clear: sessionId}` |
 | 10   | APPROVALS | PC→phone | 0   | UTF-8 JSON `{"agent":true,"now":ms,"items":[...]}` (GET /api/approvals, details cut at 4000 chars) or `{"agent":false}` when PhoneBox does not answer |
 | 11   | DECIDE | phone→PC | 0      | UTF-8 JSON `{"id","decision","value"}`: the phone's answer to a waiting request |
-| 12   | PANEL | both      | 0      | UTF-8 JSON `{"rotate": bool}`: phone→PC sets PhoneBox's page rotation (Control center "Auto swipe"); PC→phone reports it |
-| 13   | OPEN_APP | PC→phone | 0    | UTF-8 JSON `{"app": "settings" \| "security"}`: a tap on PhoneBox's Phone page; the phone opens that app (nothing else) |
+| 12   | —     |           |        | not used (was PANEL, a phone control center's page rotation switch; removed in phone app 1.35) |
+| 13   | OPEN_APP | PC→phone | 0    | UTF-8 JSON `{"app": "settings"}`: a tap on the Application page's phone tile; the phone opens Panel settings (nothing else) |
 | 14   | CARD_SOON | PC→phone | 0   | none: a permission / question card is on its way; the phone covers the screen until the card (APPROVALS) is drawn, at most 3 s |
 | 15   | OPEN_WEB | phone→PC | new id | ASCII `host:443`: like OPEN, but the PC connects to that internet host, only api.open-meteo.com or air-quality-api.open-meteo.com |
 
@@ -51,16 +51,15 @@ Payload is at most 8192 bytes.
 - DECIDE: the PC accepts it only for an id in its last APPROVALS frame and only allow | deny | always | skip |
   answer (value up to 4000 chars), then posts `POST /api/approvals/{id}?decision=...` to the agent's local port,
   where the agent checks it against the card like any answer from PhoneBox's phone app, and polls again at once.
-- PANEL: the PC reads `display.rotationEnabled` from the agent's settings on link up and after each change and
-  sends it; from the phone it accepts only `{"rotate": bool}`, reads the settings fresh, changes that one value and
-  writes them back (PUT /api/settings on the local port).
+- The PC sends TIME right after HELLO and every 6 hours. A phone in device-owner mode turns automatic time off and
+  sets its clock when it is more than 2 s off; it sets an Etc/GMT zone only when the PC's offset differs. Other
+  phones ignore it.
 
-- The PC sends TIME right after HELLO and every 6 hours. The phone (device owner) turns automatic time off and
-  sets its clock when it is more than 2 s off; it sets an Etc/GMT zone only when the PC's offset differs.
-
-- OPEN_WEB: the phone has no internet, so its weather (PhoneBox fetches Open-Meteo itself; the agent's fallback proxy
-  is allowed over USB only) goes through the phone's HTTPS proxy on 127.0.0.1:8899 (the system proxy, set by the
-  device owner, localhost excluded). It takes only `CONNECT <allowed host>:443` and opens an OPEN_WEB stream; the PC
+- OPEN_WEB (the optional weather route, for a phone without internet): PhoneBox fetches Open-Meteo itself and the
+  agent's fallback proxy is allowed over USB only, so the weather goes through the phone's HTTPS proxy on
+  127.0.0.1:8899, the system proxy (set by a device owner with localhost excluded, or as the global `http_proxy`
+  setting with WRITE_SECURE_SETTINGS, which has no exclusions: there a `CONNECT 127.0.0.1:8766` is PhoneBox's own link
+  and becomes an OPEN stream as usual). It takes only `CONNECT <allowed host>:443` and opens an OPEN_WEB stream; the PC
   checks the same two hosts, connects off its read loop (DATA that arrives meanwhile waits), and carries the bytes.
   TLS stays end to end between PhoneBox and Open-Meteo.
 - After connecting, each side sends HELLO; a side that gets anything else first drops the link.

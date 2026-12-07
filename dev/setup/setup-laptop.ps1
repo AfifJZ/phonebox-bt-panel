@@ -1,7 +1,8 @@
 <#
 .SYNOPSIS
-  Sets up a laptop for the Redmi 9C panel: PhoneBox, the Bluetooth bridge, this panel's pages and tiles, the Claude Code
-  / Codex hooks, and points the phone at this laptop. Or (-Export) saves this laptop's panel as panel-profile.json.
+  Sets up a Windows laptop for the Bluetooth phone panel: PhoneBox, the Bluetooth bridge, the panel's pages and tiles,
+  the Claude Code / Codex hooks, and (phone on USB) the phone app's permissions and its choice of PC. Or (-Export) saves
+  this laptop's panel as my-profile.json. Every step is also described by hand in INSTALL.md.
 
 .DESCRIPTION
   Run it from a normal PowerShell window, not from inside the Claude desktop app (that app redirects writes to AppData
@@ -10,28 +11,33 @@
       powershell -ExecutionPolicy Bypass -File dev\setup\setup-laptop.ps1
 
   With the phone on a USB cable (USB debugging on) the PhoneBox app on the phone pairs with this laptop and is pointed at
-  it. In order:
+  it. Any Android phone (Android 10 or newer). In order:
    1. PhoneBox (ersinkoc/phonebox, the pinned version): left as it is when it runs; otherwise installed with PhoneBox's
       own setup script from that version's tag (it checks the download's SHA-256, installs the agent, and the phone app
       over USB).
    2. The Bluetooth bridge: built from dev\btbridge\pc (the .NET Framework compiler that comes with Windows) and
-      installed with deploy.ps1 (Startup shortcut, only the -Phone phone accepted).
+      installed with deploy.ps1 (Startup shortcut; with -Phone only that phone is accepted, otherwise any paired one).
    3. PhoneBox's settings: pages, tiles, shortcuts, display, night, weather, AI quota and Claude switches from
-      panel-profile.json (shortcuts pointed at this laptop's bridge), and LAN on port 8766, the port the bridge uses.
+      my-profile.json if there is one (your own, from -Export; not in git), else panel-profile.json (the neutral one
+      that comes with the repository); shortcuts pointed at this laptop's bridge; LAN on port 8766, the port the
+      bridge uses.
       The settings before are saved next to this script (backup-settings-<time>.json, not in git).
    4. Hooks: PhoneBox's own Claude Code (and Codex) permission hooks, and phone-notify.ps1 for the agents' messages, in
       ~/.claude/settings.json and ~/.codex/hooks.json (each file is saved as *.panel-setup.bak once before).
-   5. The phone: told this laptop's Bluetooth address (adb), and, once PhoneBox shows this laptop's panel, the agent
-      leaves the USB cable alone (ignoredDeviceSerials), so the panel stays on Bluetooth.
+   5. The phone: the phone app (Panel settings, panel.btbridge) installed from dev\btbridge\phone\out\btbridge.apk
+      when it is built and not on the phone yet; its permissions granted over adb; told this laptop's Bluetooth address;
+      and, once PhoneBox shows this laptop's panel, the agent leaves the USB cable alone (ignoredDeviceSerials), so the
+      panel stays on Bluetooth.
   It ends with what is left to do by hand. Running it again changes only what is missing.
 
 .PARAMETER Export
-  On the laptop the panel already works with: writes panel-profile.json from PhoneBox's settings (no tokens, no
-  passwords: only the sections listed above).
+  On the laptop the panel already works with: writes my-profile.json from PhoneBox's settings (no tokens, no
+  passwords: only the sections listed above). It is in .gitignore: it holds your weather location.
 .PARAMETER PhoneOnly
   Only step 5: the phone (on USB) links to this laptop from now on. For moving the panel between two set-up laptops.
 .PARAMETER Phone
-  The phone's Bluetooth address; the bridge accepts only this phone.
+  The phone's Bluetooth address (AA:BB:CC:DD:EE:FF); the bridge then accepts only this phone. Without it, any phone
+  paired with this laptop may connect.
 .PARAMETER NoHooks
   Leaves ~/.claude and ~/.codex alone.
 .PARAMETER KeepUsb
@@ -42,7 +48,7 @@
 param(
     [switch]$Export,
     [switch]$PhoneOnly,
-    [string]$Phone = '74:15:75:00:29:35',
+    [string]$Phone = '',
     [string]$PhoneBoxVersion = '0.10.11',
     [switch]$NoHooks,
     [switch]$KeepUsb,
@@ -52,7 +58,9 @@ $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $dev = Split-Path $here # the repository's dev folder
 $api = 'http://127.0.0.1:8765/api'
-$profilePath = Join-Path $here 'panel-profile.json'
+$profilePath = Join-Path $here 'my-profile.json' # yours, from -Export
+$neutralProfile = Join-Path $here 'panel-profile.json' # the one in the repository
+$apk = Join-Path $dev 'btbridge\phone\out\btbridge.apk'
 $bridgeDir = Join-Path $env:LOCALAPPDATA 'PhoneBox\bt-bridge'
 $bridgeExe = Join-Path $bridgeDir 'PhoneBoxBtBridge.exe'
 $todo = New-Object System.Collections.Generic.List[string]
@@ -291,7 +299,7 @@ function Test-InPackagedClaude {
 # ------------------------------------------------------------------------------------------------ -Export
 if ($Export) {
     if (-not (Test-Agent)) { throw "PhoneBox does not answer on $api" }
-    $about = "Redmi 9C panel profile for setup-laptop.ps1: sections of PhoneBox $PhoneBoxVersion's settings, exported " + (Get-Date -Format 'yyyy-MM-dd HH:mm')
+    $about = "Panel profile for setup-laptop.ps1: sections of PhoneBox $PhoneBoxVersion's settings, exported " + (Get-Date -Format 'yyyy-MM-dd HH:mm')
     Write-Text $profilePath ([PanelJson]::Export((Get-Text "$api/settings"), $about))
     Write-Host "Saved $profilePath ($([PanelJson]::Count((Read-Text $profilePath), 'pages')) pages, $([PanelJson]::Count((Read-Text $profilePath), 'shortcuts')) shortcuts)"
     return
@@ -326,12 +334,14 @@ try {
         Write-Step 'Bluetooth bridge'
         & (Join-Path $dev 'btbridge\pc\build.ps1')
         & (Join-Path $dev 'btbridge\pc\deploy.ps1') -Phone $Phone
-        Write-Ok "installed in $bridgeDir, starts at sign-in, accepts only $Phone"
+        Write-Ok ("installed in $bridgeDir, starts at sign-in, accepts " + $(if ($Phone) { "only $Phone" } else { 'any paired phone' }))
 
         # ---------------------------------------------------------------------------------------- 3 settings
         Write-Step 'Panel pages and settings'
-        if (-not (Test-Path $profilePath)) { throw "$profilePath is missing: run this script with -Export on the laptop the panel works with" }
-        $prof = Read-Text $profilePath
+        $useProfile = if (Test-Path $profilePath) { $profilePath } else { $neutralProfile }
+        if (-not (Test-Path $useProfile)) { throw "$neutralProfile is missing: get it again from the repository" }
+        Write-Note "profile: $useProfile"
+        $prof = Read-Text $useProfile
         $raw = Get-Text "$api/settings"
         $backup = Join-Path $here ('backup-settings-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.json')
         Write-Text $backup $raw
@@ -374,15 +384,34 @@ try {
     # -------------------------------------------------------------------------------------------- 5 phone
     Write-Step 'The phone'
     $mac = Get-LaptopBluetooth
-    $paired = Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -match ('DEV_' + ($Phone -replace ':', '')) }
+    $paired = $Phone -and (Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -match ('DEV_' + ($Phone -replace ':', '')) })
     if ($paired) { Write-Ok "paired with this laptop over Bluetooth ($Phone)" }
-    else { $todo.Add('Pair the phone with this laptop over Bluetooth: on the phone Panel settings > Bluetooth & link > Pair new device (or Windows Settings > Bluetooth & devices > Add device).') }
+    else { $todo.Add('Pair the phone with this laptop over Bluetooth, if not done yet: Windows Settings > Bluetooth & devices > Add device (or on the phone: Panel settings > Pair new device).') }
     $adb = Find-Adb
     $serial = $null
     if ($adb) { $serial = & $adb devices | Select-String '^(\S+)\s+device$' | ForEach-Object { $_.Matches[0].Groups[1].Value } | Select-Object -First 1 }
     $hasApp = $serial -and ((& $adb -s $serial shell pm list packages panel.btbridge) -match 'package:panel.btbridge')
-    if (-not $mac) { $todo.Add('This laptop''s Bluetooth address was not found (is Bluetooth on?). Then, with the phone on USB: adb shell am start -n panel.btbridge/.MainActivity --es pc <its address>') }
-    elseif (-not $hasApp) { $todo.Add("Point the phone at this laptop, with it on USB (USB debugging on): adb shell am start -n panel.btbridge/.MainActivity --es pc $mac (or run this again with -PhoneOnly)") }
+    if ($serial -and -not $hasApp) {
+        if (Test-Path $apk) {
+            # -t: the app is marked testOnly, so that device-owner mode can be given up over adb without a factory reset
+            & $adb -s $serial install -t $apk | Out-Null
+            $hasApp = (& $adb -s $serial shell pm list packages panel.btbridge) -match 'package:panel.btbridge'
+            if ($hasApp) { Write-Ok "phone app installed ($apk)" } else { Write-Warn "phone app: adb install $apk failed" }
+        } else { $todo.Add('Build the phone app (INSTALL.md, "Build the phone app"), then run this again with -PhoneOnly to install it.') }
+    }
+    if ($hasApp) {
+        # what the panel needs; WRITE_SECURE_SETTINGS only for the optional extras (weather route, hidden navigation bar)
+        & $adb -s $serial shell appops set panel.btbridge SYSTEM_ALERT_WINDOW allow | Out-Null
+        & $adb -s $serial shell appops set panel.btbridge GET_USAGE_STATS allow | Out-Null
+        & $adb -s $serial shell appops set panel.btbridge WRITE_SETTINGS allow | Out-Null
+        Write-Ok 'phone app permissions granted (overlay, usage access, system settings)'
+        # some phones refuse this one (Xiaomi without "USB debugging (Security settings)"): only the optional extras need it
+        $grant = cmd /c "`"$adb`" -s $serial shell pm grant panel.btbridge android.permission.WRITE_SECURE_SETTINGS 2>&1"
+        if ($LASTEXITCODE -eq 0 -and -not ($grant -match 'Exception|Error')) { Write-Ok 'WRITE_SECURE_SETTINGS granted (weather route, hidden navigation bar)' }
+        else { Write-Warn "WRITE_SECURE_SETTINGS not granted ($grant): the optional weather route and hidden navigation bar stay off" }
+    }
+    if (-not $mac) { $todo.Add('This laptop''s Bluetooth address was not found (is Bluetooth on?). Choose this laptop on the phone: Panel settings > Your PC.') }
+    elseif (-not $hasApp) { $todo.Add("Choose this laptop on the phone: Panel settings > Your PC ($mac), once the phone app is installed.") }
     else {
         & $adb -s $serial shell am start -n panel.btbridge/.MainActivity --es pc $mac | Out-Null
         Write-Ok "the phone ($serial) links to this laptop ($mac) from now on"

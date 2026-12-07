@@ -178,7 +178,7 @@ final class ApprovalCard {
 
         FrameLayout scrim = new FrameLayout(c);
         scrim.setBackgroundColor(SCRIM);
-        scrim.setForceDarkAllowed(false); // keep the agent colours as they are under MIUI dark mode
+        scrim.setForceDarkAllowed(false); // keep the agent colours as they are under a system dark mode
         scrim.setClickable(true); // a request is answered or left to time out, never closed by a stray tap
 
         LinearLayout card = new LinearLayout(c);

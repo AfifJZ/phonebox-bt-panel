@@ -2,7 +2,7 @@
 // with their own icons, the ones chosen to show, and the commands PhoneBox's shortcuts run on a tap:
 //   PhoneBoxBtBridge.exe --open N    opens laptop app N (its index in the pushed list)
 //   PhoneBoxBtBridge.exe --pick N    shows or hides laptop app N on the phone (the phone's edit mode)
-//   PhoneBoxBtBridge.exe --phone-app N  opens phone app N (0 Settings, 1 Security) through the running bridge's link
+//   PhoneBoxBtBridge.exe --phone-app N  opens phone app N (0 Panel settings, the only one) through the running bridge's link
 //   PhoneBoxBtBridge.exe --icons L   the phone's Choose mode shows letter L (1 A .. 26 Z, 27 others; 0 done): the
 //                                    icons of that letter's apps are pushed as "laptop_icons_pick" (and "_pick2")
 //                                    for 3 minutes; the phone asks for every letter in turn while choosing
@@ -71,7 +71,7 @@ namespace PanelBridge
             if (args.Length < 2 || !int.TryParse(args[args.Length - 1], out n) || n < 0) { Log.Write(cmd + ": no number"); return true; }
             try
             {
-                if (cmd == "--phone-app") { if (n <= 1) Send("phone " + n); return true; }
+                if (cmd == "--phone-app") { if (n == 0) Send("phone 0"); return true; }
                 if (cmd == "--icons") { if (n <= 27) Send("icons " + n); return true; }
                 if (cmd == "--notif") { if (n <= 999999) Send("notif " + n); return true; }
                 var apps = ReadList();
@@ -140,10 +140,10 @@ namespace PanelBridge
                         }
                         else if (line.StartsWith("notif ") && int.TryParse(line.Substring(6), out letter) && letter >= 0 && letter <= 999999)
                             NotifHistory.Command(letter);
-                        else if (line == "phone 0" || line == "phone 1")
+                        else if (line == "phone 0")
                         {
                             var l = link();
-                            string app = line == "phone 0" ? "settings" : "security";
+                            string app = "settings";
                             if (l != null && !l.Closed && l.SendOpenApp("{\"app\":\"" + app + "\"}")) Log.Write("phone app opened from the phone page: " + app);
                             else Log.Write("phone app " + app + ": no link");
                         }

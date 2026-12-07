@@ -1,12 +1,12 @@
-<!-- PhoneBox Custom HTML widget: the whole Phone page (12 x 6, no card). Top left "Phone" (the panel's Settings, MIUI
-     Security) inside a line that turns under it; "Laptop" fills the rest, round it: the PC's apps chosen to show, with
+<!-- PhoneBox Custom HTML widget: the whole Phone page (12 x 6, no card). Top left "Phone" (the phone's Panel settings)
+     inside a line that turns under it; "Laptop" fills the rest, round it: the PC's apps chosen to show, with
      their own icons. Data: pushed values from the PC bridge (LaptopApps.cs): "laptop_apps" {apps:[name], shown:[index],
      chunks:K} and "laptop_icons_0".."K-1" {idx:[index], i:[PNG data URL]}: icons of the shown apps only (the others
      get a letter until theirs come). In Choose mode the page asks the PC for every letter's icons in turn
      (laptop-icons L, about one letter a second; a tapped letter first) and keeps them while it is open: the PC pushes
      one letter at a time as "laptop_icons_pick" (+ "laptop_icons_pick2" for a long letter) {letter, idx, i}, as all
      icons at once (some 500 KB) stopped every pushed value reaching the phone. Taps run PhoneBox shortcuts with a number:
-     laptop-open N, laptop-pick N (edit mode: show / hide), phone-app 0|1 (the PC bridge sends it back to the phone,
+     laptop-open N, laptop-pick N (edit mode: show / hide), phone-app 0 (the PC bridge sends it back to the phone,
      which opens it: this sandbox can't open phone apps itself). Every app opens only on a second tap within 3 s. -->
 <style>
   * { box-sizing: border-box; margin: 0; }
@@ -17,10 +17,10 @@
   body { color: #e6eef0; font-family: system-ui, sans-serif; overflow: hidden; -webkit-user-select: none; user-select: none; }
   .wrap { position: relative; height: 100%; overflow-y: auto; padding: 2.4vh 1vw 2vh 0.6vw; scrollbar-width: none; }
   .wrap::-webkit-scrollbar { display: none; }
-  /* as tall as two rows of laptop apps, its line just above the third; Settings and Security centred inside */
+  /* as tall as two rows of laptop apps, its line just above the third; Panel settings centred inside */
   .phone { float: left; width: calc(3 * var(--col) - 2.2vw); height: calc(2 * var(--row) + 4.2vh); margin: 0 2.2vw 3.4vh 0; padding: .6vh 1.2vw 0 1vw;
            border-right: 2px solid #ffffff3a; border-bottom: 2px solid #ffffff3a; border-bottom-right-radius: 5vh;
-           display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto 1fr; align-items: center; justify-items: center; }
+           display: grid; grid-template-columns: 1fr; grid-template-rows: auto 1fr; align-items: center; justify-items: center; }
   .phone h2 { grid-column: 1 / -1; justify-self: start; align-self: start; }
   h2 { font-size: 3.6vh; letter-spacing: .16em; color: #2dd4bf; font-weight: 700; text-transform: uppercase; }
   .phone h2 { margin-bottom: 2.4vh; }
@@ -56,7 +56,6 @@
   #apps .tile .badge { font-size: 5.6vh; }
   #apps .tile .nm { margin-top: 1.4vh; font-size: 3.1vh; }
   .phone .tile { width: 100%; height: 22vh; border-radius: 0; }
-  .phone #p0 { border-right: 1.5px solid #ffffff2a; } /* the line between Settings and Security */
   /* the second line: down beside the Phone box, round its corner, under it to the left edge, then down that edge */
   .divider { position: absolute; left: 0; top: 0; pointer-events: none; }
   .divider path { fill: none; stroke: #ffffff3a; stroke-width: 2; }
@@ -77,16 +76,10 @@
   <div class="phone">
     <h2>Phone</h2>
     <div class="tile" id="p0">
-      <svg viewBox="0 0 48 48"><defs><linearGradient id="gs" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b4bac4"/><stop offset="1" stop-color="#737b88"/></linearGradient></defs>
+      <svg viewBox="0 0 48 48"><defs><linearGradient id="gs" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#16282c"/><stop offset="1" stop-color="#0e1a1d"/></linearGradient></defs>
         <rect x="2" y="2" width="44" height="44" rx="12" fill="url(#gs)"/>
-        <path transform="translate(8.4 8.4) scale(1.3)" fill="#fff" d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.47.47 0 0 0-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.48.48 0 0 0-.59.22L2.74 8.87a.47.47 0 0 0 .12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.47.47 0 0 0-.12-.61zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>
-      <div class="nm">Settings</div>
-    </div><div class="tile" id="p1">
-      <svg viewBox="0 0 48 48"><defs><linearGradient id="gk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3ddc84"/><stop offset="1" stop-color="#0f9d58"/></linearGradient></defs>
-        <rect x="2" y="2" width="44" height="44" rx="12" fill="url(#gk)"/>
-        <path fill="#fff" d="M24 9l12 4.5v8.6c0 7.7-5.1 14.8-12 16.9-6.9-2.1-12-9.2-12-16.9v-8.6z"/>
-        <path fill="none" stroke="#0f9d58" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" d="M18.5 24l4 4 7.5-8"/></svg>
-      <div class="nm">Security</div>
+        <path transform="translate(8.4 8.4) scale(1.3)" fill="#2dd4bf" d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.47.47 0 0 0-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.48.48 0 0 0-.59.22L2.74 8.87a.47.47 0 0 0 .12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.47.47 0 0 0-.12-.61zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>
+      <div class="nm">Panel settings</div>
     </div>
   </div>
   <div class="lhead"><h2>Laptop</h2><span class="count" id="count"></span>
@@ -222,13 +215,12 @@
   var toastTimer;
   function toast(s) { var e = $('toast'); e.textContent = s; e.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(function () { e.classList.remove('on'); }, 1600); }
 
-  [['p0', 'Settings'], ['p1', 'Security']].forEach(function (p, n) {
-    $(p[0]).onclick = function () {
-      if (!confirmed($(p[0]))) return;
-      if (!online()) { toast('PC not connected: Settings is also in the Control center'); return; }
-      phonebox.run('phone-app', n); flash($(p[0])); toast('Opening ' + p[1]);
-    };
-  });
+  // Panel settings opens through the PC (this sandbox can't open phone apps); without it, from the phone's app list
+  $('p0').onclick = function () {
+    if (!confirmed($('p0'))) return;
+    if (!online()) { toast('PC not connected: open Panel settings from the phone\'s app list'); return; }
+    phonebox.run('phone-app', 0); flash($('p0')); toast('Opening Panel settings');
+  };
   $('edit').onclick = function () {
     editing = !editing;
     pick = 0;

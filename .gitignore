@@ -6,3 +6,8 @@ dev/android-sdk/
 *.log
 # PhoneBox settings saved by dev/setup/setup-laptop.ps1 before it changes them
 dev/setup/backup-settings-*.json
+# the phone app's signing key: made by dev/btbridge/phone/build.ps1 on first build, kept on your own computer
+# (an update of the app installs over the old one only when signed with the same key)
+*.keystore
+# your own panel profile, from dev/setup/setup-laptop.ps1 -Export (holds your weather location)
+dev/setup/my-profile.json

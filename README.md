@@ -1,44 +1,49 @@
-# redmi9c-panel
+# phonebox-bt-panel
 
-A Redmi 9C (M2006C3MG, MIUI 12.0.23, Android 10) turned into a pure [PhoneBox](https://github.com/ersinkoc/phonebox)
-control panel for this PC: phone features removed, device-owner restrictions with PhoneBox as the home app, and a
-Bluetooth link to the PC instead of a cable or Wi-Fi.
+Turn a spare Android phone into a desk panel for your Windows PC, linked over **Bluetooth only**: no USB cable, no
+Wi-Fi. The panel itself is [PhoneBox](https://github.com/ersinkoc/phonebox) (PC stats, AI coding sessions and quotas,
+media, notifications, shortcuts); this project adds the Bluetooth link and a set of panel pages around it.
 
-- `changes.md` — everything changed on the phone and the PC, with undo commands. Start here.
-- `DECK.md` — how to add and change the Deck page's keys yourself (in PhoneBox's settings page).
-- `dev/btbridge/` — the Bluetooth bridge (`PROTOCOL.md`):
-  - `phone/` — "Panel settings" Android app (package `panel.btbridge`): RFCOMM link, lockdown, camera band, idle and
-    offline clock, agent note cards, agent-coloured approval cards, the weather's way out (an HTTPS proxy for
-    Open-Meteo only, over the link); MIUI-style settings screens (Panel settings, and
-    a landscape "Settings"); its own MIUI-style Control center (swipe down on the right of the top edge). Build:
-    `phone\build.ps1` (needs a JDK and `dev\android-sdk` with build-tools 34 and platform 29; the SDK is not in git). `phone\btbridge.keystore` signs the app: the
-    device-owner app can only be updated with this same key, so keep it.
-  - `pc/` — `PhoneBoxBtBridge.cs` (compile:
-    `pc\build.ps1`, which runs the csc that comes with Windows),
-    `deploy.ps1` installs it with the hook script into `%LOCALAPPDATA%\PhoneBox\bt-bridge` and restarts it.
-- `dev/setup/setup-laptop.ps1` — sets up another laptop for the panel in one go: PhoneBox (installed with its own
-  setup if missing), the Bluetooth bridge, the pages / tiles / shortcuts from `dev/setup/panel-profile.json`, LAN on
-  8766, the Claude Code / Codex hooks, and points the phone (on USB) at that laptop. Run it from a normal PowerShell
-  window on the new laptop, in a clone of this repository: `powershell -ExecutionPolicy Bypass -File dev\setup\setup-laptop.ps1`.
-  `-Export` (on the laptop the panel works with) refreshes panel-profile.json after the panel changed; `-PhoneOnly`
-  moves the phone to the laptop it runs on. The phone links to one laptop at a time.
-- `dev/claude-hooks/phone-notify.ps1` — Claude Code / Codex hook: the agent's message as a card on the phone.
-- `dev/clock-tile.html`, `dev/media-tile.html` — PhoneBox Custom HTML widgets: the Home clock, and the media player
-  (Home's Now playing, and the Music page's bigger player).
-- `dev/stats-tile.html`, `dev/home-stats.py` — Home's CPU / GPU / RAM / NETWORK row, whose readings drop to 0 when no
-  fresh data comes (`python -I dev\home-stats.py backup.json`, `--undo` for PhoneBox's own tiles).
-- `dev/deck-tile.html`, `dev/deck-page.py` — the Deck page after Application: PhoneBox's own shortcuts as big keys (made
-  in PhoneBox's settings page, Shortcuts; the PC bridge's `pc\Deck.cs` sends them), run on a second tap.
-- `dev/music-page.py` — the Music page's player: the same as Home's (dev/media-tile.html), bigger (`--undo` for
-  PhoneBox's own media widget).
-- `dev/tiles.py` — puts the Custom HTML tiles' HTML from `dev/` into PhoneBox after an edit (clock, Now playing,
-  Home row, Notifications, Phone page; only their HTML changes): `python -I dev	iles.py backup.json`.
-- `dev/notifs-page.py`, `dev/notifs-page-tile.html` — PhoneBox's Notifications page (the list lives in the PC
-  bridge, `pc\NotifHistory.cs`).
-- `dev/phone-page.py`, `dev/phone-page-tile.html` — PhoneBox's Phone page: Phone (Settings, Security) top left, the
-  chosen laptop apps with their own icons round it (`python -I dev\phone-page.py backup.json`). The PC bridge
-  (`pc\LaptopApps.cs`) lists the Start menu apps and pushes them; Start menu "Panel laptop apps" chooses them on the PC.
-- `dev/restore-finddevice.sh`, `dev/remove-round3.sh` — phone recovery and debloat records.
+Works on any phone with **Android 10 or newer** and Bluetooth, with a Windows 10 / 11 PC.
 
-Installing an app update on the phone (USB debugging on: Settings > Additional settings > Developer options):
-`adb install -r -t dev\btbridge\phone\out\btbridge.apk`.
+**To install it, follow [INSTALL.md](INSTALL.md)** — a step-by-step guide that needs no AI and no Android Studio.
+
+## What you get
+
+- **Bluetooth link**: PhoneBox on the phone talks to PhoneBox on the PC through a small app on each side. TLS and
+  PhoneBox's key stay end to end; the link only carries bytes. It reconnects by itself after the PC's Bluetooth was
+  turned off and on.
+- **Live readings that drop when the PC is gone**: within about 3 s of losing the PC every reading empties, so a
+  frozen value is never mistaken for a live one; after 20 s a big clock says why (*PC not connected*, *PhoneBox is not
+  running on the PC*).
+- **Pages**: Home (clock with today's weather, now playing, CPU / GPU / RAM / network), Notifications (the PC's
+  Windows notifications), AI quotas, Sessions, System, Processes, Media & Weather, Focus, World, **Application** (your
+  PC's apps with their own icons, opened from the phone) and **Deck** (your own keys: programs, key combinations,
+  macros; see [DECK.md](DECK.md)). Keys and apps run on a **second tap**, so a stray touch runs nothing.
+- **AI agent cards**: Claude Code / Codex messages and permission questions as full-screen cards with answer buttons.
+- **Idle clock**: a big clock with the battery when neither the PC nor the phone was used for a few minutes.
+- **Panel settings** app on the phone: link status, the choice of PC, brightness, volume, the idle clock, permissions.
+- **Optional**: weather for a phone without internet (fetched through the PC), a hidden navigation bar (Android 10
+  and older), and device-owner mode (PhoneBox as the fixed home app, lock screen off, phone features blocked, the
+  phone's clock set from the PC).
+
+## Folders
+
+| Path | What it is |
+|---|---|
+| `INSTALL.md` | The install guide. Start here. |
+| `DECK.md` | Adding and changing the Deck page's keys yourself. |
+| `dev/btbridge/phone/` | The phone app **Panel settings** (`panel.btbridge`), Java, built with `build.ps1` (JDK + two Android SDK ZIPs, no Gradle). |
+| `dev/btbridge/pc/` | The PC bridge `PhoneBoxBtBridge.exe`, C#, built with `build.ps1` (the compiler that comes with Windows), installed with `deploy.ps1`. Also lists the PC's apps for the Application page, sends Windows notifications and the Deck keys. |
+| `dev/btbridge/PROTOCOL.md` | The Bluetooth link's frames. |
+| `dev/setup/setup-laptop.ps1` | Optional: does most of INSTALL.md in one go on a PC; `-Export` saves your panel as `my-profile.json` (not in git), `-PhoneOnly` moves the phone to this PC. |
+| `dev/setup/panel-profile.json` | The panel's pages, tiles and shortcuts (no personal data). |
+| `dev/*-tile.html` | PhoneBox *Custom HTML* widgets: Home clock, now playing, readings row, Notifications, Application, Deck. |
+| `dev/*.py` | Put one page or the tiles into PhoneBox (`python -I dev\tiles.py backup.json` after editing a tile). |
+| `dev/claude-hooks/phone-notify.ps1` | Claude Code / Codex hook that sends the agent's messages to the phone. |
+| `history/` | Records of the first build on a Redmi 9C. Not needed for other phones. |
+
+## Credits and licence notes
+
+PhoneBox is by [ersinkoc](https://github.com/ersinkoc/phonebox) (MIT). This project does not change PhoneBox; it uses
+its local API and Custom HTML widgets. Tested with PhoneBox 0.10.11.

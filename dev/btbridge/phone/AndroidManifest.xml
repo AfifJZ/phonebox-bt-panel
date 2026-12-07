@@ -5,25 +5,29 @@
     <uses-permission android:name="android.permission.BLUETOOTH" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <!-- granted once over adb (pm grant panel.btbridge android.permission.WRITE_SECURE_SETTINGS): lets the lockdown
-         re-apply the hidden navigation bar (global policy_control), which MIUI does not keep across every boot -->
+    <!-- optional, granted once over adb (pm grant panel.btbridge android.permission.WRITE_SECURE_SETTINGS): the hidden
+         navigation bar (global policy_control, Android 10 and older) and the weather route without device owner -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
-    <!-- the black camera band overlay; granted over adb: appops set panel.btbridge SYSTEM_ALERT_WINDOW allow -->
+    <!-- the big clock and the agent's cards are overlays ("Display over other apps"; adb: appops set panel.btbridge SYSTEM_ALERT_WINDOW allow) -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- the brightness slider without device owner ("Modify system settings"; adb: appops set panel.btbridge WRITE_SETTINGS allow) -->
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
+    <!-- which app is in front ("Usage access"; adb: appops set panel.btbridge GET_USAGE_STATS allow) -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- testOnly: as device owner it can still be removed over adb (dpm remove-active-admin), no factory reset -->
     <application
         android:label="Panel settings"
-        android:icon="@android:drawable/ic_menu_preferences"
+        android:icon="@drawable/ic_panel"
         android:allowBackup="false"
         android:testOnly="true">
 
-        <!-- the app's one icon on PhoneBox's Phone page: "Settings", in the manner of MIUI's own Settings icon (MIUI's
-             own Settings is left out of that list; the Control center's gear opens it) -->
-        <activity android:name=".MainActivity" android:exported="true" android:label="Settings" android:icon="@drawable/ic_settings_app"
+        <!-- the app's one screen and launcher icon (also opened from the Application page's phone tile) -->
+        <activity android:name=".MainActivity" android:exported="true" android:label="Panel settings"
             android:screenOrientation="sensorLandscape" android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -31,22 +35,7 @@
             </intent-filter>
         </activity>
 
-        <!-- a landscape copy of MIUI Settings (an alternative to it); no icon of its own: opened from the Control center's
-             Settings tile and from Panel settings -->
-        <activity android:name=".SettingsActivity" android:exported="true" android:label="Settings"
-            android:screenOrientation="sensorLandscape" android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
-
         <service android:name=".BridgeService" android:exported="false" />
-
-        <!-- the panel's Control center (MIUI's, without Wi-Fi / Mobile data, with a volume slider): an accessibility
-             service only to draw above the status bar; enabled by BridgeService (WRITE_SECURE_SETTINGS) -->
-        <service android:name=".ControlCenter" android:exported="true" android:label="Control center"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data android:name="android.accessibilityservice" android:resource="@xml/control_center" />
-        </service>
 
 
         <receiver

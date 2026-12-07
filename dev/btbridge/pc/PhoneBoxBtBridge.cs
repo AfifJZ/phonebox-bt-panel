@@ -161,7 +161,7 @@ namespace PanelBridge
     /// <summary>One RFCOMM link from the phone and the TCP streams it carries.</summary>
     sealed class Link
     {
-        const int HELLO = 1, OPEN = 2, DATA = 3, CLOSE = 4, PING = 5, PONG = 6, TIME = 7, IDLE = 8, NOTE = 9, APPROVALS = 10, DECIDE = 11, PANEL = 12, OPEN_APP = 13, CARD_SOON = 14, OPEN_WEB = 15, MAX_PAYLOAD = 8192;
+        const int HELLO = 1, OPEN = 2, DATA = 3, CLOSE = 4, PING = 5, PONG = 6, TIME = 7, IDLE = 8, NOTE = 9, APPROVALS = 10, DECIDE = 11, OPEN_APP = 13, CARD_SOON = 14, OPEN_WEB = 15, MAX_PAYLOAD = 8192;
         static readonly byte[] HelloPayload = Encoding.ASCII.GetBytes("PBBT1");
 
         readonly Socket _bt;
@@ -231,13 +231,6 @@ namespace PanelBridge
                                 // the phone's approval card answered a request: posted to the agent off this read loop
                                 string text = Encoding.UTF8.GetString(buf, 0, len);
                                 ThreadPool.QueueUserWorkItem(_ => Program.Decide(text));
-                                break;
-                            }
-                        case PANEL:
-                            {
-                                // the phone's Control center switched PhoneBox's page rotation ("Auto swipe")
-                                string text = Encoding.UTF8.GetString(buf, 0, len);
-                                ThreadPool.QueueUserWorkItem(_ => Program.SetPanel(text));
                                 break;
                             }
                         default: break;
@@ -352,7 +345,7 @@ namespace PanelBridge
             try { Send(APPROVALS, 0, p, p.Length); return true; } catch (Exception e) { Close("write: " + e.Message); return false; }
         }
 
-        /// <summary>A phone app to open, from the Phone page: UTF-8 JSON {"app": "settings" | "security"}.</summary>
+        /// <summary>A phone app to open, from the Application page's phone tile: UTF-8 JSON {"app": "settings"}.</summary>
         public bool SendOpenApp(string json)
         {
             if (Closed) return false;
@@ -365,14 +358,6 @@ namespace PanelBridge
         {
             if (Closed) return;
             try { Send(CARD_SOON, 0, null, 0); } catch (Exception e) { Close("write: " + e.Message); }
-        }
-
-        /// <summary>PhoneBox settings the phone's Control center shows, as UTF-8 JSON {"rotate": bool}.</summary>
-        public bool SendPanel(string json)
-        {
-            if (Closed) return false;
-            byte[] p = Encoding.UTF8.GetBytes(json);
-            try { Send(PANEL, 0, p, p.Length); return true; } catch (Exception e) { Close("write: " + e.Message); return false; }
         }
 
         /// <summary>The PC's clock for the phone: 8 bytes UTC Unix ms, then 2 bytes signed UTC offset in minutes.</summary>
@@ -625,7 +610,7 @@ namespace PanelBridge
         static void WatchPanel()
         {
             var json = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = 4 * 1024 * 1024 };
-            Link told = null, toldPanel = null; string toldState = null; string lastError = null;
+            Link told = null; string toldState = null; string lastError = null;
             while (true)
             {
                 bool card = false;
@@ -670,12 +655,6 @@ namespace PanelBridge
                         {
                             if ((link != told || state != toldState) && link.SendApprovals(payload)) { told = link; toldState = state; }
                             if (answer == null) throw new WebException("PhoneBox agent not answering on 127.0.0.1:8765");
-                            if (link != toldPanel || _panelChanged)
-                            {
-                                _panelChanged = false;
-                                var settings = json.Deserialize<Dictionary<string, object>>(web.DownloadString("http://127.0.0.1:8765/api/settings"));
-                                if (link.SendPanel("{\"rotate\":" + (Rotation(settings) ? "true" : "false") + "}")) toldPanel = link;
-                            }
                             var push = json.Deserialize<Dictionary<string, object>>(web.DownloadString("http://127.0.0.1:8765/api/push"));
                             object found;
                             var items = push != null && push.TryGetValue("items", out found) ? found as Dictionary<string, object> : null;
@@ -769,8 +748,6 @@ namespace PanelBridge
             finally { _pollNow.Set(); }
         }
 
-        static volatile bool _panelChanged;
-
         /// <summary>An AI agent's note that went to the phone, into the Notifications page's list (not a {clear} one).</summary>
         static void AgentNoteToHistory(Dictionary<string, object> d)
         {
@@ -791,48 +768,6 @@ namespace PanelBridge
                     DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), icon);
             }
             catch (Exception e) { Log.Write("notification list: " + e.Message); }
-        }
-
-        /// <summary>PhoneBox's page rotation (settings display.rotationEnabled): its pages in turn, every display.rotationSec.</summary>
-        static bool Rotation(Dictionary<string, object> settings)
-        {
-            object d, r;
-            var display = settings != null && settings.TryGetValue("display", out d) ? d as Dictionary<string, object> : null;
-            return display != null && display.TryGetValue("rotationEnabled", out r) && r is bool && (bool)r;
-        }
-
-        /// <summary>
-        /// A PANEL frame from the phone's Control center: {"rotate": bool} turns PhoneBox's page rotation ("Auto swipe")
-        /// on or off. Only that one setting: the agent's settings are read fresh, changed there, and written back on its
-        /// local port; the new state goes back to the phone on the next poll.
-        /// </summary>
-        internal static void SetPanel(string text)
-        {
-            try
-            {
-                var json = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = 16 * 1024 * 1024 };
-                var d = json.Deserialize<Dictionary<string, object>>(text);
-                object o;
-                if (d == null || !d.TryGetValue("rotate", out o) || !(o is bool)) { Log.Write("panel setting refused: not {\"rotate\": bool}"); return; }
-                using (var web = new WebClient())
-                {
-                    web.Encoding = Encoding.UTF8;
-                    var settings = json.Deserialize<Dictionary<string, object>>(web.DownloadString("http://127.0.0.1:8765/api/settings"));
-                    object disp;
-                    var display = settings != null && settings.TryGetValue("display", out disp) ? disp as Dictionary<string, object> : null;
-                    if (display == null) { Log.Write("panel setting: no display settings"); return; }
-                    if (Rotation(settings) != (bool)o)
-                    {
-                        display["rotationEnabled"] = (bool)o;
-                        web.Headers[HttpRequestHeader.ContentType] = "application/json";
-                        web.UploadString("http://127.0.0.1:8765/api/settings", "PUT", json.Serialize(settings));
-                    }
-                }
-                Log.Write("auto swipe from the phone: " + ((bool)o ? "on" : "off"));
-            }
-            catch (WebException e) { Log.Write("auto swipe not taken by the agent: " + e.Message); }
-            catch (Exception e) { Log.Write("auto swipe: " + e.Message); }
-            finally { _panelChanged = true; _pollNow.Set(); }
         }
 
         /// <summary>Every 5 s, and at once when input comes back after an idle spell: the PC's idle time to the phone.</summary>

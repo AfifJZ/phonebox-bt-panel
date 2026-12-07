@@ -11,16 +11,15 @@ import android.provider.Settings;
 import android.util.Log;
 
 /**
- * Panel lockdown, active only while this app is the device owner: PhoneBox is the permanent home app, with no keyguard,
- * no accounts and no phone features. Since 1.15 there is no lock task mode (the user chose MIUI's own pull-down with its
- * quick tiles, which lock task blocks): Settings and the status bar are reachable, other apps stay removed or hidden.
+ * Device-owner mode (optional, any brand of phone; see INSTALL.md): PhoneBox is the permanent home app, with no
+ * keyguard, no accounts and no phone features; the phone's time follows the PC. There is no lock task mode, so the
+ * phone's own pull-down with its quick tiles, Settings and the status bar stay reachable.
  * Undo from a PC: adb shell am start -n panel.btbridge/.MainActivity --es lockdown off
  * (add --ez remove_owner true to also give up device ownership), or, as this app is testOnly:
  * adb shell dpm remove-active-admin panel.btbridge/.AdminReceiver
  */
 final class Lockdown {
     static final String PHONEBOX = "net.oxog.phonebox.deskpanel";
-    static final ComponentName PHONEBOX_MAIN = new ComponentName(PHONEBOX, PHONEBOX + ".MainActivity");
     static final ComponentName PHONEBOX_HOME = new ComponentName(PHONEBOX, PHONEBOX + ".HomeAlias");
     static final String PREF_LOCKDOWN = "lockdown";
     static final String PREF_LAST_SYNC = "last_time_sync";
@@ -39,10 +38,7 @@ final class Lockdown {
             UserManager.DISALLOW_SET_WALLPAPER,
             // installs from unknown sources (adb installs are not affected)
             UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY};
-    private static final String POLICY_CONTROL = "policy_control";
-    private static final String NAV_HIDDEN = "immersive.navigation=*:immersive.preconfirms=*";
-    private static final String NAV_SHOWN = "immersive.preconfirms=*";
-    /** Account types that can't be added or removed, on top of DISALLOW_MODIFY_ACCOUNTS. */
+    /** Account types that can't be added or removed, on top of DISALLOW_MODIFY_ACCOUNTS (Google, and Xiaomi's on its phones). */
     private static final String[] ACCOUNT_TYPES = {"com.google", "com.xiaomi"};
 
     private Lockdown() { }
@@ -84,9 +80,6 @@ final class Lockdown {
             try { dpm.setAccountManagementDisabled(a, t, true); } catch (Exception e) { problems.append(" account ").append(t).append(":").append(e.getMessage()); }
         }
         try { dpm.setGlobalSetting(a, Settings.Global.STAY_ON_WHILE_PLUGGED_IN, "7"); } catch (Exception e) { problems.append(" stayOn:").append(e.getMessage()); }
-        // hidden navigation bar in every app (a swipe from the bottom edge shows it for a moment)
-        try { Settings.Global.putString(c.getContentResolver(), POLICY_CONTROL, NAV_HIDDEN); }
-        catch (Exception e) { problems.append(" navBar(needs WRITE_SECURE_SETTINGS):").append(e.getMessage()); }
         String result = problems.length() == 0 ? "lockdown applied" : "lockdown applied with problems:" + problems;
         Log.i(BridgeService.TAG, result);
         return result;
@@ -102,8 +95,10 @@ final class Lockdown {
         try { dpm.setStatusBarDisabled(a, false); } catch (Exception ignored) { }
         for (String r : RESTRICTIONS) { try { dpm.clearUserRestriction(a, r); } catch (Exception ignored) { } }
         for (String t : ACCOUNT_TYPES) { try { dpm.setAccountManagementDisabled(a, t, false); } catch (Exception ignored) { } }
-        try { Settings.Global.putString(c.getContentResolver(), POLICY_CONTROL, NAV_SHOWN); } catch (Exception ignored) { }
         if (removeOwner) {
+            // both default to on only in device-owner mode: switched off (and saved so) while this app may still undo them
+            WebTunnel.setWanted(c, false);
+            NavBar.setWanted(c, false);
             try { dpm.clearDeviceOwnerApp(c.getPackageName()); } catch (Exception e) { return "released, but device owner not removed: " + e.getMessage(); }
             return "released and device owner removed";
         }

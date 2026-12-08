@@ -305,7 +305,8 @@ After it:
 
 - **Weather**: PhoneBox settings → **Weather**: set your city.
 - **Laptop apps** on the Application page: Start menu → **Panel laptop apps**, tick the apps to show (or tap
-  **Choose** on the Application page). An app opens on the PC on the **second tap**.
+  **Choose** on the Application page). To change their order, tap **Arrange**, tap an app, then tap the place it
+  should go; tap **Done** when finished. An app opens on the PC on the **second tap**.
 - **Deck keys**: see `DECK.md`.
 
 If a page looks wrong, put the settings back from its backup: PhoneBox settings has no import button, so use

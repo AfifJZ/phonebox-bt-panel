@@ -1,7 +1,8 @@
 // The Phone page's "Laptop" side (dev\phone-page-tile.html, a PhoneBox Custom HTML widget): the PC's Start menu apps
 // with their own icons, the ones chosen to show, and the commands PhoneBox's shortcuts run on a tap:
 //   PhoneBoxBtBridge.exe --open N    opens laptop app N (its index in the pushed list)
-//   PhoneBoxBtBridge.exe --pick N    shows or hides laptop app N on the phone (the phone's edit mode)
+//   PhoneBoxBtBridge.exe --pick N    shows or hides laptop app N on the phone (the phone's Choose mode)
+//   PhoneBoxBtBridge.exe --move N    N = F*1000+T: the shown app at place F moves to place T (the phone's Arrange mode)
 //   PhoneBoxBtBridge.exe --phone-app N  opens phone app N (0 Panel settings, the only one) through the running bridge's link
 //   PhoneBoxBtBridge.exe --icons L   the phone's Choose mode shows letter L (1 A .. 26 Z, 27 others; 0 done): the
 //                                    icons of that letter's apps are pushed as "laptop_icons_pick" (and "_pick2")
@@ -66,7 +67,7 @@ namespace PanelBridge
             if (args.Length == 0) return false;
             string cmd = args[0];
             if (cmd == "--choose") { Choose(); return true; }
-            if (cmd != "--open" && cmd != "--pick" && cmd != "--phone-app" && cmd != "--icons" && cmd != "--notif") return false;
+            if (cmd != "--open" && cmd != "--pick" && cmd != "--move" && cmd != "--phone-app" && cmd != "--icons" && cmd != "--notif") return false;
             int n;
             if (args.Length < 2 || !int.TryParse(args[args.Length - 1], out n) || n < 0) { Log.Write(cmd + ": no number"); return true; }
             try
@@ -74,6 +75,7 @@ namespace PanelBridge
                 if (cmd == "--phone-app") { if (n == 0) Send("phone 0"); return true; }
                 if (cmd == "--icons") { if (n <= 27) Send("icons " + n); return true; }
                 if (cmd == "--notif") { if (n <= 999999) Send("notif " + n); return true; }
+                if (cmd == "--move") { Move(n / 1000, n % 1000); return true; }
                 var apps = ReadList();
                 if (n >= apps.Count) { Log.Write(cmd + " " + n + ": no such app"); return true; }
                 var app = apps[n];
@@ -86,6 +88,24 @@ namespace PanelBridge
             }
             catch (Exception e) { Log.Write(cmd + ": " + e.Message); }
             return true;
+        }
+
+        /// <summary>
+        /// The shown app at place [from] (of the order the phone shows, laptop-chosen.json's) moves to place [to]; the
+        /// apps from there on move one place on. Places past the end are ignored.
+        /// </summary>
+        static void Move(int from, int to)
+        {
+            var apps = ReadList();
+            var ids = new HashSet<string>(apps.Select(a => a.Id));
+            var chosen = ReadChosen().Where(ids.Contains).Distinct().ToList(); // the shown ones, as the phone counts them
+            if (from >= chosen.Count || to >= chosen.Count || from == to) { Log.Write("--move " + from + " " + to + ": no such place"); return; }
+            string id = chosen[from];
+            chosen.RemoveAt(from);
+            chosen.Insert(to, id);
+            WriteChosen(chosen);
+            Log.Write("laptop app moved from the phone: " + apps.First(a => a.Id == id).Name + " to place " + (to + 1));
+            Send("reload");
         }
 
         static void Open(LaptopApp app)
@@ -176,7 +196,10 @@ namespace PanelBridge
 
                     // the shown apps' icons, in chunks of at most ChunkChars, IconBudget in all
                     var values = new Dictionary<string, string>();
-                    var shownIdx = Enumerable.Range(0, apps.Count).Where(i => chosen.Contains(apps[i].Id)).ToList();
+                    // in the chosen list's order (the phone's Arrange mode sets it)
+                    var where = new Dictionary<string, int>();
+                    for (int i = apps.Count - 1; i >= 0; i--) where[apps[i].Id] = i; // the first, should an id come twice
+                    var shownIdx = ReadChosen().Where(where.ContainsKey).Select(id => where[id]).Distinct().ToList();
                     int k = 0, total = 0;
                     var idx = new List<int>(); var part = new List<string>(); int size = 0;
                     Action flush = () =>
@@ -418,7 +441,11 @@ namespace PanelBridge
             cancel.Click += (s, e) => form.Close();
             save.Click += (s, e) =>
             {
-                WriteChosen(boxes.Where(b => b.Checked).Select(b => (string)b.Tag).ToList());
+                // the order arranged on the phone stays; newly ticked apps go last
+                var ticked = new HashSet<string>(boxes.Where(b => b.Checked).Select(b => (string)b.Tag));
+                var order = ReadChosen().Where(ticked.Contains).ToList();
+                order.AddRange(boxes.Where(b => b.Checked).Select(b => (string)b.Tag).Where(id => !order.Contains(id)));
+                WriteChosen(order);
                 Send("reload");
                 form.Close();
             };

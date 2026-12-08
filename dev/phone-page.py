@@ -3,6 +3,7 @@
 Shortcuts it needs (PhoneBox appends the number a tap sends as the last argument; the agent checks the range):
   laptop-open  PhoneBoxBtBridge.exe --open N      opens laptop app N
   laptop-pick  PhoneBoxBtBridge.exe --pick N      shows / hides laptop app N on the phone
+  laptop-move  PhoneBoxBtBridge.exe --move N      N = F*1000+T: the shown app at place F moves to place T
   phone-app    PhoneBoxBtBridge.exe --phone-app N  0 the phone's Panel settings (sent back to the phone)
   laptop-icons PhoneBoxBtBridge.exe --icons L     Choose mode: the icons of letter L's apps (1 A .. 26 Z, 27 others; 0 done)
 The per-app shortcuts "pcapp-*" of the first Laptop list go; the Shortcuts page keeps showing only the others.
@@ -15,6 +16,7 @@ API = 'http://127.0.0.1:8765/api/settings'
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXE = os.path.join(os.environ['LOCALAPPDATA'], 'PhoneBox', 'bt-bridge', 'PhoneBoxBtBridge.exe')
 OWN = {'laptop-open': ('Open laptop app', '--open', 999), 'laptop-pick': ('Show / hide laptop app', '--pick', 999),
+       'laptop-move': ('Move laptop app', '--move', 999999),
        'phone-app': ('Open phone app', '--phone-app', 0), 'laptop-icons': ('Laptop icons for choosing', '--icons', 27)}
 
 s = json.load(urllib.request.urlopen(API))

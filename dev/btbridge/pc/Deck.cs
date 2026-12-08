@@ -28,7 +28,7 @@ namespace PanelBridge
         static readonly HashSet<string> PanelOwn = new HashSet<string>(StringComparer.Ordinal)
         {
             "media-prev", "media-playpause", "media-next", "media-voldown", "media-volup",
-            "notif-clear", "laptop-open", "laptop-pick", "phone-app", "laptop-icons",
+            "notif-clear", "laptop-open", "laptop-pick", "laptop-move", "phone-app", "laptop-icons",
         };
 
         public static void Start()

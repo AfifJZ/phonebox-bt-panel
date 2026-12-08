@@ -13,8 +13,8 @@ seconds. On the panel a key runs on the **second tap** (the first tap lights it 
    or click **New shortcut** to add one.
 4. When you are done, click **Save** at the top. **Revert** throws away what you have not saved yet.
 
-> Leave these 10 keys alone (don't delete them or change their Id): Previous, Play/Pause, Next, Volume down, Volume up,
-> Clear notification, Open laptop app, Show / hide laptop app, Open phone app, Laptop icons for choosing. They run the
+> Leave these 11 keys alone (don't delete them or change their Id): Previous, Play/Pause, Next, Volume down, Volume up,
+> Clear notification, Open laptop app, Show / hide laptop app, Move laptop app, Open phone app, Laptop icons for choosing. They run the
 > panel's player, Notifications and Application pages. The Deck does not show them.
 
 ## Decks: groups of keys
